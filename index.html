@@ -26,7 +26,8 @@
     <button class="tab" role="tab" aria-selected="false" aria-controls="panel-todo" id="tab-todo" data-panel="panel-todo">待办清单</button>
     <button class="tab" role="tab" aria-selected="false" aria-controls="panel-unit" id="tab-unit" data-panel="panel-unit">单位换算</button>
     <button class="tab" role="tab" aria-selected="false" aria-controls="panel-timestamp" id="tab-timestamp" data-panel="panel-timestamp">时间戳转换</button>
-    <button class="tab is-active" role="tab" aria-selected="true" aria-controls="panel-issues" id="tab-issues" data-panel="panel-issues">问题记录</button>
+    <button class="tab" role="tab" aria-selected="false" aria-controls="panel-issues" id="tab-issues" data-panel="panel-issues">问题记录</button>
+    <button class="tab is-active" role="tab" aria-selected="true" aria-controls="panel-releases" id="tab-releases" data-panel="panel-releases">发版记录</button>
   </nav>
 
   <!-- 待办清单 -->
@@ -189,6 +190,86 @@
       <div class="issue-footer">
         <button class="link-btn" id="export-issues" type="button">导出全部 (JSON)</button>
         <button class="link-btn danger" id="clear-env-issues" type="button">清空当前环境</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 发版记录 -->
+  <section class="panel is-active" id="panel-releases" role="tabpanel" aria-labelledby="tab-releases">
+    <div class="card">
+      <!-- 平台切换 -->
+      <div class="env-tabs" id="release-env-tabs" role="tablist" aria-label="平台切换"></div>
+
+      <!-- 搜索 + 状态筛选 -->
+      <div class="issue-toolbar">
+        <div class="issue-search-wrap">
+          <input id="release-search" type="text" placeholder="搜索版本号 / 发版人 / 变更说明" aria-label="搜索发版" />
+        </div>
+        <select id="release-status-filter" aria-label="状态筛选">
+          <option value="all">全部状态</option>
+          <option value="running">发版中</option>
+          <option value="success">成功</option>
+          <option value="failed">失败</option>
+          <option value="rollback">已回滚</option>
+        </select>
+      </div>
+
+      <!-- 添加发版 -->
+      <details class="add-issue" id="add-release-details">
+        <summary>+ 新增发版</summary>
+        <form id="release-form" autocomplete="off">
+          <div class="field-row">
+            <label class="field field-2x">
+              <span>版本号 *</span>
+              <input id="release-version" type="text" maxlength="40" required placeholder="例如 v1.3.2 / 2026-12-01" />
+            </label>
+            <label class="field">
+              <span>发版时间</span>
+              <input id="release-time" type="datetime-local" step="1" />
+            </label>
+          </div>
+          <div class="field-row">
+            <label class="field">
+              <span>平台类型</span>
+              <select id="release-platform">
+                <option value="qc">质检平台</option>
+                <option value="dcc">DCC 平台</option>
+                <option value="rel11">11 位平台</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>状态</span>
+              <select id="release-status">
+                <option value="running">发版中</option>
+                <option value="success">成功</option>
+                <option value="failed">失败</option>
+                <option value="rollback">已回滚</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>发版人</span>
+              <input id="release-publisher" type="text" maxlength="40" placeholder="你的名字" />
+            </label>
+          </div>
+          <label class="field">
+            <span>变更说明</span>
+            <textarea id="release-desc" rows="3" maxlength="1000" placeholder="本次发版包含的功能、修复、配置变更等"></textarea>
+          </label>
+          <div class="form-actions">
+            <button class="btn btn-primary" type="submit">保存</button>
+            <button class="btn btn-ghost btn-sm" type="button" id="cancel-release">取消</button>
+          </div>
+        </form>
+      </details>
+
+      <!-- 发版列表 -->
+      <ul class="issue-list" id="release-list" aria-live="polite"></ul>
+      <p class="empty" id="release-empty">当前平台还没有发版记录，上面「+ 新增发版」记录第一条吧。</p>
+
+      <!-- 操作栏 -->
+      <div class="issue-footer">
+        <button class="link-btn" id="export-releases" type="button">导出全部 (JSON)</button>
+        <button class="link-btn danger" id="clear-platform-releases" type="button">清空当前平台</button>
       </div>
     </div>
   </section>

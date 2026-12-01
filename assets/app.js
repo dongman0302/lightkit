@@ -622,4 +622,318 @@
 
   renderEnvTabs();
   renderIssues();
+
+  /* ---------- 发版记录 ---------- */
+  const PLATFORMS = [
+    { key: "qc",    label: "质检平台" },
+    { key: "dcc",   label: "DCC 平台" },
+    { key: "rel11", label: "11 位平台" }
+  ];
+  const RELEASES_KEY = "lightkit.releases.v1";
+  const ACTIVE_PLATFORM_KEY = "lightkit.activePlatform.v1";
+
+  const RELEASE_STATUS_LABEL = {
+    running: "发版中",
+    success: "成功",
+    failed: "失败",
+    rollback: "已回滚"
+  };
+
+  const releaseEnvTabs = document.getElementById("release-env-tabs");
+  const releaseList = document.getElementById("release-list");
+  const releaseEmpty = document.getElementById("release-empty");
+  const releaseForm = document.getElementById("release-form");
+  const releaseVersion = document.getElementById("release-version");
+  const releaseDesc = document.getElementById("release-desc");
+  const releaseStatus = document.getElementById("release-status");
+  const releasePublisher = document.getElementById("release-publisher");
+  const releaseTime = document.getElementById("release-time");
+  const releasePlatform = document.getElementById("release-platform");
+  const cancelReleaseBtn = document.getElementById("cancel-release");
+  const addReleaseDetails = document.getElementById("add-release-details");
+  const releaseSearch = document.getElementById("release-search");
+  const releaseStatusFilter = document.getElementById("release-status-filter");
+  const exportReleasesBtn = document.getElementById("export-releases");
+  const clearPlatformBtn = document.getElementById("clear-platform-releases");
+
+  let releases = loadReleases();
+  let activePlatform = loadActivePlatform();
+
+  function loadReleases() {
+    try {
+      const raw = localStorage.getItem(RELEASES_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      PLATFORMS.forEach((p) => {
+        if (!Array.isArray(parsed[p.key])) parsed[p.key] = [];
+      });
+      return parsed;
+    } catch (err) {
+      const fresh = {};
+      PLATFORMS.forEach((p) => (fresh[p.key] = []));
+      return fresh;
+    }
+  }
+
+  function saveReleases() {
+    try {
+      localStorage.setItem(RELEASES_KEY, JSON.stringify(releases));
+    } catch (err) { /* 忽略 */ }
+  }
+
+  function loadActivePlatform() {
+    const saved = localStorage.getItem(ACTIVE_PLATFORM_KEY);
+    if (saved && PLATFORMS.some((p) => p.key === saved)) return saved;
+    return PLATFORMS[0].key;
+  }
+
+  function saveActivePlatform() {
+    try {
+      localStorage.setItem(ACTIVE_PLATFORM_KEY, activePlatform);
+    } catch (err) { /* 忽略 */ }
+  }
+
+  function platformLabel(key) {
+    const p = PLATFORMS.find((x) => x.key === key);
+    return p ? p.label : key;
+  }
+
+  function renderReleaseEnvTabs() {
+    releaseEnvTabs.textContent = "";
+    PLATFORMS.forEach((platform) => {
+      const btn = document.createElement("button");
+      btn.className = "env-tab" + (platform.key === activePlatform ? " is-active" : "");
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-selected", String(platform.key === activePlatform));
+      btn.dataset.env = platform.key;
+
+      const count = releases[platform.key].length;
+      btn.innerHTML = platform.label + '<span class="env-count">' + count + "</span>";
+
+      btn.addEventListener("click", () => {
+        activePlatform = platform.key;
+        saveActivePlatform();
+        renderReleaseEnvTabs();
+        renderReleases();
+      });
+      releaseEnvTabs.appendChild(btn);
+    });
+  }
+
+  function formatReleaseTime(ms) {
+    if (!ms) return "—";
+    const d = new Date(ms);
+    const pad = (n) => String(n).padStart(2, "0");
+    return (
+      d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+      " " + pad(d.getHours()) + ":" + pad(d.getMinutes())
+    );
+  }
+
+  function parseLocalDateTime(text) {
+    if (!text) return Date.now();
+    const d = new Date(text);
+    if (Number.isNaN(d.getTime())) return Date.now();
+    return d.getTime();
+  }
+
+  function releasePlatformKeyByVersionId(id) {
+    for (const p of PLATFORMS) {
+      if (releases[p.key].some((r) => r.id === id)) return p.key;
+    }
+    return null;
+  }
+
+  function renderReleases() {
+    const list = releases[activePlatform];
+    const keyword = releaseSearch.value.trim().toLowerCase();
+    const statusF = releaseStatusFilter.value;
+
+    let visible = [...list];
+
+    if (keyword) {
+      visible = visible.filter((it) => {
+        const hay = (it.version + " " + platformLabel(it.platform || activePlatform) + " " + (it.publisher || "") + " " + (it.desc || "")).toLowerCase();
+        return hay.includes(keyword);
+      });
+    }
+    if (statusF !== "all") visible = visible.filter((it) => it.status === statusF);
+
+    // 发版时间倒序
+    visible.sort((a, b) => (b.releaseTime || 0) - (a.releaseTime || 0));
+
+    releaseList.textContent = "";
+    visible.forEach((rel) => {
+      const li = document.createElement("li");
+      li.className = "issue-card";
+
+      const head = document.createElement("div");
+      head.className = "issue-head";
+
+      const titleEl = document.createElement("div");
+      titleEl.className = "issue-title";
+      titleEl.textContent = rel.version || "(未命名)";
+      head.appendChild(titleEl);
+
+      li.appendChild(head);
+
+      // meta：状态 tag + 平台 + 发版人 + 时间
+      const meta = document.createElement("div");
+      meta.className = "issue-meta";
+
+      const statusTag = document.createElement("span");
+      statusTag.className = "issue-tag release-" + rel.status;
+      statusTag.textContent = RELEASE_STATUS_LABEL[rel.status] || rel.status;
+      meta.appendChild(statusTag);
+
+      const platTag = document.createElement("span");
+      platTag.className = "issue-tag";
+      platTag.style.background = "var(--surface-soft)";
+      platTag.style.color = "var(--text-muted)";
+      platTag.textContent = platformLabel(rel.platform || activePlatform);
+      meta.appendChild(platTag);
+
+      const time = document.createElement("span");
+      time.className = "issue-info";
+      time.textContent = formatReleaseTime(rel.releaseTime);
+      meta.appendChild(time);
+
+      if (rel.publisher) {
+        const rep = document.createElement("span");
+        rep.className = "issue-info";
+        rep.textContent = "· " + rel.publisher;
+        meta.appendChild(rep);
+      }
+
+      li.appendChild(meta);
+
+      // 变更说明
+      if (rel.desc) {
+        const desc = document.createElement("div");
+        desc.className = "issue-desc";
+        desc.textContent = rel.desc;
+        li.appendChild(desc);
+      }
+
+      // 行内操作
+      const actions = document.createElement("div");
+      actions.className = "issue-actions";
+
+      const statusSel = document.createElement("select");
+      statusSel.title = "切换状态";
+      Object.keys(RELEASE_STATUS_LABEL).forEach((k) => {
+        const opt = document.createElement("option");
+        opt.value = k;
+        opt.textContent = RELEASE_STATUS_LABEL[k];
+        if (k === rel.status) opt.selected = true;
+        statusSel.appendChild(opt);
+      });
+      statusSel.addEventListener("change", () => {
+        rel.status = statusSel.value;
+        saveReleases();
+        renderReleases();
+      });
+      actions.appendChild(statusSel);
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "issue-delete";
+      delBtn.textContent = "删除";
+      delBtn.addEventListener("click", () => {
+        if (!confirm('确定删除发版「' + rel.version + '」吗？')) return;
+        releases[activePlatform] = releases[activePlatform].filter((r) => r.id !== rel.id);
+        saveReleases();
+        renderReleases();
+        renderReleaseEnvTabs();
+      });
+      actions.appendChild(delBtn);
+
+      li.appendChild(actions);
+      releaseList.appendChild(li);
+    });
+
+    releaseEmpty.hidden = visible.length > 0;
+    if (visible.length === 0) {
+      const allCount = releases[activePlatform].length;
+      releaseEmpty.textContent =
+        allCount === 0 ? "当前平台还没有发版记录，上面「+ 新增发版」记录第一条吧。" : "没有匹配的发版，试试清空筛选条件。";
+    }
+  }
+
+  releaseForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const version = releaseVersion.value.trim();
+    if (!version) return;
+
+    const platformKey = releasePlatform.value;
+    const release = {
+      id: generateId(),
+      version: version,
+      desc: releaseDesc.value.trim(),
+      status: releaseStatus.value,
+      publisher: releasePublisher.value.trim(),
+      platform: platformKey,
+      releaseTime: parseLocalDateTime(releaseTime.value),
+      createdAt: Date.now()
+    };
+
+    releases[platformKey].push(release);
+    saveReleases();
+
+    // 如果发版到了非当前平台，切换过去看
+    if (platformKey !== activePlatform) {
+      activePlatform = platformKey;
+      saveActivePlatform();
+    }
+
+    releaseForm.reset();
+    releaseStatus.value = "running";
+    releasePlatform.value = PLATFORMS[0].key;
+    addReleaseDetails.open = false;
+
+    renderReleases();
+    renderReleaseEnvTabs();
+  });
+
+  cancelReleaseBtn.addEventListener("click", () => {
+    releaseForm.reset();
+    releaseStatus.value = "running";
+    releasePlatform.value = PLATFORMS[0].key;
+    addReleaseDetails.open = false;
+  });
+
+  releaseSearch.addEventListener("input", renderReleases);
+  releaseStatusFilter.addEventListener("change", renderReleases);
+
+  exportReleasesBtn.addEventListener("click", () => {
+    const data = {
+      exportedAt: new Date().toISOString(),
+      platforms: PLATFORMS.map((p) => ({
+        key: p.key,
+        label: p.label,
+        releases: releases[p.key] || []
+      }))
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "lightkit-releases-" + new Date().toISOString().slice(0, 10) + ".json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  });
+
+  clearPlatformBtn.addEventListener("click", () => {
+    const platLabel = PLATFORMS.find((p) => p.key === activePlatform).label;
+    if (confirm('确定清空「' + platLabel + '」下所有发版记录吗？此操作不可恢复。')) {
+      releases[activePlatform] = [];
+      saveReleases();
+      renderReleases();
+      renderReleaseEnvTabs();
+    }
+  });
+
+  renderReleaseEnvTabs();
+  renderReleases();
 })();
