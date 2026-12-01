@@ -9,3 +9,7 @@ Thumbs.db
 # 临时文件
 *.log
 *.tmp
+
+# Excel 导入源文件（数据已固化到 assets/release-seed.js）
+*.xlsx
+~$*
