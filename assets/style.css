@@ -769,6 +769,17 @@ body {
   margin-left: auto;
 }
 
+/* 模块分类：字段隐藏与标签样式 */
+.field[hidden],
+#release-module-filter[hidden] { display: none; }
+
+.issue-tag.module-tag {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  letter-spacing: 0;
+}
+
 .site-footer {
   position: relative;
   z-index: 1;

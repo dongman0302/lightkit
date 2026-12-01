@@ -639,6 +639,19 @@
   const RELEASES_KEY = "lightkit.releases.v1";
   const ACTIVE_PLATFORM_KEY = "lightkit.activePlatform.v1";
 
+  // 质检平台的模块分类
+  const QC_MODULES = [
+    "vi-as",
+    "vi-merge",
+    "vi-media",
+    "vi-billcenter",
+    "offline-merge",
+    "vi-mstream",
+    "vi-pusher",
+    "vi-strategy",
+    "vi-cdn"
+  ];
+
   const RELEASE_STATUS_LABEL = {
     running: "发版中",
     success: "成功",
@@ -660,6 +673,9 @@
   const addReleaseDetails = document.getElementById("add-release-details");
   const releaseSearch = document.getElementById("release-search");
   const releaseStatusFilter = document.getElementById("release-status-filter");
+  const releaseModuleField = document.getElementById("release-module-field");
+  const releaseModule = document.getElementById("release-module");
+  const releaseModuleFilter = document.getElementById("release-module-filter");
   const exportReleasesBtn = document.getElementById("export-releases");
   const clearPlatformBtn = document.getElementById("clear-platform-releases");
 
@@ -702,6 +718,38 @@
   function platformLabel(key) {
     const p = PLATFORMS.find((x) => x.key === key);
     return p ? p.label : key;
+  }
+
+  function initModuleSelects() {
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "请选择模块";
+    releaseModule.appendChild(placeholder);
+
+    QC_MODULES.forEach((name) => {
+      const opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = name;
+      releaseModule.appendChild(opt);
+    });
+
+    const allOpt = document.createElement("option");
+    allOpt.value = "all";
+    allOpt.textContent = "全部模块";
+    releaseModuleFilter.appendChild(allOpt);
+    QC_MODULES.forEach((name) => {
+      const opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = name;
+      releaseModuleFilter.appendChild(opt);
+    });
+  }
+
+  // 模块分类只对质检平台生效
+  function syncModuleFieldVisibility() {
+    const isQc = releasePlatform.value === "qc";
+    releaseModuleField.hidden = !isQc;
+    if (!isQc) releaseModule.value = "";
   }
 
   function renderReleaseEnvTabs() {
@@ -753,10 +801,18 @@
   function renderReleases() {
     const keyword = releaseSearch.value.trim().toLowerCase();
     const statusF = releaseStatusFilter.value;
+    const moduleF = releaseModuleFilter.value;
 
-    // 有搜索/筛选时跨所有平台搜；否则只看当前平台
+    // 模块筛选只在质检平台可见
+    const isQc = activePlatform === "qc";
+    releaseModuleFilter.hidden = !isQc;
+    if (!isQc && moduleF !== "all") releaseModuleFilter.value = "all";
+
+    // 选了模块 → 只在质检平台内按模块搜；否则有搜索/筛选时跨平台，无则当前平台
     let pool;
-    if (keyword || statusF !== "all") {
+    if (moduleF !== "all") {
+      pool = (releases.qc || []).map((r) => ({ ...r, _fromPlatform: "qc" }));
+    } else if (keyword || statusF !== "all") {
       pool = PLATFORMS.flatMap((p) => (releases[p.key] || []).map((r) => ({ ...r, _fromPlatform: p.key })));
     } else {
       pool = (releases[activePlatform] || []).map((r) => ({ ...r, _fromPlatform: activePlatform }));
@@ -766,11 +822,12 @@
 
     if (keyword) {
       visible = visible.filter((it) => {
-        const hay = (it.version + " " + platformLabel(it._fromPlatform) + " " + (it.publisher || "") + " " + (it.desc || "")).toLowerCase();
+        const hay = (it.version + " " + platformLabel(it._fromPlatform) + " " + (it.module || "") + " " + (it.publisher || "") + " " + (it.desc || "")).toLowerCase();
         return hay.includes(keyword);
       });
     }
     if (statusF !== "all") visible = visible.filter((it) => it.status === statusF);
+    if (moduleF !== "all") visible = visible.filter((it) => it.module === moduleF);
 
     // 发版时间倒序
     visible.sort((a, b) => (b.releaseTime || 0) - (a.releaseTime || 0));
@@ -805,6 +862,13 @@
       platTag.style.color = "var(--text-muted)";
       platTag.textContent = platformLabel(rel.platform || activePlatform);
       meta.appendChild(platTag);
+
+      if (rel.module) {
+        const moduleTag = document.createElement("span");
+        moduleTag.className = "issue-tag module-tag";
+        moduleTag.textContent = rel.module;
+        meta.appendChild(moduleTag);
+      }
 
       const time = document.createElement("span");
       time.className = "issue-info";
@@ -867,9 +931,13 @@
 
     releaseEmpty.hidden = visible.length > 0;
     if (visible.length === 0) {
-      const allCount = releases[activePlatform].length;
-      releaseEmpty.textContent =
-        allCount === 0 ? "当前平台还没有发版记录，上面「+ 新增发版」记录第一条吧。" : "没有匹配的发版，试试清空筛选条件。";
+      if (releaseModuleFilter.value !== "all") {
+        releaseEmpty.textContent = "「" + releaseModuleFilter.value + "」模块下没有发版记录。";
+      } else {
+        const allCount = releases[activePlatform].length;
+        releaseEmpty.textContent =
+          allCount === 0 ? "当前平台还没有发版记录，上面「+ 新增发版」记录第一条吧。" : "没有匹配的发版，试试清空筛选条件。";
+      }
     }
   }
 
@@ -879,6 +947,13 @@
     if (!version) return;
 
     const platformKey = releasePlatform.value;
+    const moduleName = platformKey === "qc" ? releaseModule.value : "";
+    if (platformKey === "qc" && !moduleName) {
+      alert("请选择质检平台下的模块分类");
+      releaseModule.focus();
+      return;
+    }
+
     const release = {
       id: generateId(),
       version: version,
@@ -886,6 +961,7 @@
       status: releaseStatus.value,
       publisher: releasePublisher.value.trim(),
       platform: platformKey,
+      module: moduleName,
       releaseTime: parseLocalDateTime(releaseTime.value),
       createdAt: Date.now()
     };
@@ -902,6 +978,8 @@
     releaseForm.reset();
     releaseStatus.value = "running";
     releasePlatform.value = PLATFORMS[0].key;
+    releaseModule.value = "";
+    syncModuleFieldVisibility();
     addReleaseDetails.open = false;
 
     renderReleases();
@@ -912,11 +990,16 @@
     releaseForm.reset();
     releaseStatus.value = "running";
     releasePlatform.value = PLATFORMS[0].key;
+    releaseModule.value = "";
+    syncModuleFieldVisibility();
     addReleaseDetails.open = false;
   });
 
+  releasePlatform.addEventListener("change", syncModuleFieldVisibility);
+
   releaseSearch.addEventListener("input", renderReleases);
   releaseStatusFilter.addEventListener("change", renderReleases);
+  releaseModuleFilter.addEventListener("change", renderReleases);
 
   exportReleasesBtn.addEventListener("click", () => {
     const data = {
@@ -948,6 +1031,8 @@
     }
   });
 
+  initModuleSelects();
+  syncModuleFieldVisibility();
   renderReleaseEnvTabs();
   renderReleases();
 })();

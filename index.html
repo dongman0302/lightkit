@@ -212,6 +212,7 @@
           <option value="failed">失败</option>
           <option value="rollback">已回滚</option>
         </select>
+        <select id="release-module-filter" aria-label="模块筛选" hidden></select>
       </div>
 
       <!-- 添加发版 -->
@@ -236,6 +237,10 @@
                 <option value="dcc">DCC 平台</option>
                 <option value="rel11">11 位平台</option>
               </select>
+            </label>
+            <label class="field" id="release-module-field" hidden>
+              <span>模块分类</span>
+              <select id="release-module"></select>
             </label>
             <label class="field">
               <span>状态</span>
