@@ -810,14 +810,16 @@
     if (!ms) return "—";
     const d = new Date(ms);
     const pad = (n) => String(n).padStart(2, "0");
-    return (
-      d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
-      " " + pad(d.getHours()) + ":" + pad(d.getMinutes())
-    );
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
   }
 
   function parseLocalDateTime(text) {
     if (!text) return Date.now();
+    // 只接收日期：YYYY-MM-DD 按本地零点解析，避免时区偏移导致的日期错位
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text.trim());
+    if (m) {
+      return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+    }
     const d = new Date(text);
     if (Number.isNaN(d.getTime())) return Date.now();
     return d.getTime();
