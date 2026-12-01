@@ -632,9 +632,11 @@
 
   /* ---------- 发版记录 ---------- */
   const PLATFORMS = [
-    { key: "qc",    label: "质检平台" },
-    { key: "dcc",   label: "DCC 平台" },
-    { key: "rel11", label: "11 位平台" }
+    { key: "qc",       label: "质检平台" },
+    { key: "dcc",      label: "DCC 平台" },
+    { key: "rel11",    label: "11 位平台" },
+    { key: "overseas", label: "出海" },
+    { key: "other",    label: "其他" }
   ];
   const RELEASES_KEY = "lightkit.releases.v1";
   const ACTIVE_PLATFORM_KEY = "lightkit.activePlatform.v1";
@@ -684,7 +686,7 @@
   let activePlatform = loadActivePlatform();
 
   // Excel 历史数据一次性合并；已合并过则不再重复写入，避免删掉的记录被复活
-  const SEED_FLAG_KEY = "lightkit.seed.xlsx.v1";
+  const SEED_FLAG_KEY = "lightkit.seed.xlsx.v3";
 
   function applyReleaseSeed() {
     try {
@@ -695,16 +697,16 @@
     const seed = window.LIGHTKIT_RELEASE_SEED;
     if (!seed) return;
 
-    let added = 0;
+    // 清除旧版种子记录，按最新归类规则全量重建（手动新增的记录不受影响）
+    PLATFORMS.forEach((p) => {
+      releases[p.key] = (releases[p.key] || []).filter((r) => !/^xlsx-r/.test(r.id || ""));
+    });
     PLATFORMS.forEach((p) => {
       (seed[p.key] || []).forEach((item) => {
-        if (!releases[p.key].some((r) => r.id === item.id)) {
-          releases[p.key].push(item);
-          added++;
-        }
+        releases[p.key].push(item);
       });
     });
-    if (added > 0) saveReleases();
+    saveReleases();
     try {
       localStorage.setItem(SEED_FLAG_KEY, "1");
     } catch (err) { /* 忽略 */ }
