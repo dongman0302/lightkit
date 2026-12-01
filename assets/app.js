@@ -317,4 +317,309 @@
   tsNowBtn.addEventListener("click", fillNow);
 
   fillNow();
+
+  /* ---------- 问题记录 ---------- */
+  const ENVIRONMENTS = [
+    { key: "dcc",     label: "DCC 测试环境" },
+    { key: "qc",      label: "质检测试环境" },
+    { key: "preqc",   label: "质检预发布环境" },
+    { key: "rel11",   label: "11 位测试环境" }
+  ];
+  const ISSUES_KEY = "lightkit.issues.v1";
+  const ACTIVE_ENV_KEY = "lightkit.activeEnv.v1";
+
+  const PRIORITY_LABEL = { high: "高", medium: "中", low: "低" };
+  const STATUS_LABEL = { pending: "待处理", processing: "处理中", resolved: "已解决" };
+
+  const envTabs = document.getElementById("env-tabs");
+  const issueList = document.getElementById("issue-list");
+  const issueEmpty = document.getElementById("issue-empty");
+  const issueForm = document.getElementById("issue-form");
+  const issueTitle = document.getElementById("issue-title");
+  const issueDesc = document.getElementById("issue-desc");
+  const issuePriority = document.getElementById("issue-priority");
+  const issueStatus = document.getElementById("issue-status");
+  const issueReporter = document.getElementById("issue-reporter");
+  const cancelIssueBtn = document.getElementById("cancel-issue");
+  const addIssueDetails = document.getElementById("add-issue-details");
+  const issueSearch = document.getElementById("issue-search");
+  const issueStatusFilter = document.getElementById("issue-status-filter");
+  const issuePriorityFilter = document.getElementById("issue-priority-filter");
+  const exportBtn = document.getElementById("export-issues");
+  const clearEnvBtn = document.getElementById("clear-env-issues");
+
+  let issues = loadIssues();
+  let activeEnv = loadActiveEnv();
+
+  function loadIssues() {
+    try {
+      const raw = localStorage.getItem(ISSUES_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      ENVIRONMENTS.forEach((e) => {
+        if (!Array.isArray(parsed[e.key])) parsed[e.key] = [];
+      });
+      return parsed;
+    } catch (err) {
+      const fresh = {};
+      ENVIRONMENTS.forEach((e) => (fresh[e.key] = []));
+      return fresh;
+    }
+  }
+
+  function saveIssues() {
+    try {
+      localStorage.setItem(ISSUES_KEY, JSON.stringify(issues));
+    } catch (err) { /* 忽略 */ }
+  }
+
+  function loadActiveEnv() {
+    const saved = localStorage.getItem(ACTIVE_ENV_KEY);
+    if (saved && ENVIRONMENTS.some((e) => e.key === saved)) return saved;
+    return ENVIRONMENTS[0].key;
+  }
+
+  function saveActiveEnv() {
+    try {
+      localStorage.setItem(ACTIVE_ENV_KEY, activeEnv);
+    } catch (err) { /* 忽略 */ }
+  }
+
+  function formatTime(ts) {
+    const d = new Date(ts);
+    const pad = (n) => String(n).padStart(2, "0");
+    return (
+      d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+      " " + pad(d.getHours()) + ":" + pad(d.getMinutes())
+    );
+  }
+
+  function renderEnvTabs() {
+    envTabs.textContent = "";
+    ENVIRONMENTS.forEach((env) => {
+      const btn = document.createElement("button");
+      btn.className = "env-tab" + (env.key === activeEnv ? " is-active" : "");
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-selected", String(env.key === activeEnv));
+      btn.dataset.env = env.key;
+
+      const count = issues[env.key].length;
+      btn.innerHTML = env.label + '<span class="env-count">' + count + "</span>";
+
+      btn.addEventListener("click", () => {
+        activeEnv = env.key;
+        saveActiveEnv();
+        renderEnvTabs();
+        renderIssues();
+      });
+      envTabs.appendChild(btn);
+    });
+  }
+
+  function renderIssues() {
+    const list = issues[activeEnv];
+    const keyword = issueSearch.value.trim().toLowerCase();
+    const statusF = issueStatusFilter.value;
+    const priorityF = issuePriorityFilter.value;
+
+    let visible = [...list];
+
+    if (keyword) {
+      visible = visible.filter((it) => {
+        const hay = (it.title + " " + (it.desc || "") + " " + (it.reporter || "")).toLowerCase();
+        return hay.includes(keyword);
+      });
+    }
+    if (statusF !== "all") visible = visible.filter((it) => it.status === statusF);
+    if (priorityF !== "all") visible = visible.filter((it) => it.priority === priorityF);
+
+    // 新的在前
+    visible.sort((a, b) => b.createdAt - a.createdAt);
+
+    issueList.textContent = "";
+    visible.forEach((issue) => {
+      const li = document.createElement("li");
+      li.className = "issue-card";
+
+      const head = document.createElement("div");
+      head.className = "issue-head";
+
+      const titleEl = document.createElement("div");
+      titleEl.className = "issue-title";
+      titleEl.textContent = issue.title;
+      head.appendChild(titleEl);
+
+      li.appendChild(head);
+
+      // meta
+      const meta = document.createElement("div");
+      meta.className = "issue-meta";
+
+      const priTag = document.createElement("span");
+      priTag.className = "issue-tag priority-" + issue.priority;
+      priTag.textContent = "优先级：" + PRIORITY_LABEL[issue.priority];
+      meta.appendChild(priTag);
+
+      const statusTag = document.createElement("span");
+      statusTag.className = "issue-tag status-" + issue.status;
+      statusTag.textContent = STATUS_LABEL[issue.status];
+      meta.appendChild(statusTag);
+
+      const time = document.createElement("span");
+      time.className = "issue-info";
+      time.textContent = formatTime(issue.createdAt);
+      meta.appendChild(time);
+
+      if (issue.reporter) {
+        const rep = document.createElement("span");
+        rep.className = "issue-info";
+        rep.textContent = "· " + issue.reporter;
+        meta.appendChild(rep);
+      }
+
+      li.appendChild(meta);
+
+      // desc
+      if (issue.desc) {
+        const desc = document.createElement("div");
+        desc.className = "issue-desc";
+        desc.textContent = issue.desc;
+        li.appendChild(desc);
+      }
+
+      // inline actions
+      const actions = document.createElement("div");
+      actions.className = "issue-actions";
+
+      const statusSel = document.createElement("select");
+      statusSel.title = "切换状态";
+      Object.keys(STATUS_LABEL).forEach((k) => {
+        const opt = document.createElement("option");
+        opt.value = k;
+        opt.textContent = STATUS_LABEL[k];
+        if (k === issue.status) opt.selected = true;
+        statusSel.appendChild(opt);
+      });
+      statusSel.addEventListener("change", () => {
+        issue.status = statusSel.value;
+        saveIssues();
+        renderIssues();
+        renderEnvTabs();
+      });
+      actions.appendChild(statusSel);
+
+      const priSel = document.createElement("select");
+      priSel.title = "切换优先级";
+      Object.keys(PRIORITY_LABEL).forEach((k) => {
+        const opt = document.createElement("option");
+        opt.value = k;
+        opt.textContent = PRIORITY_LABEL[k];
+        if (k === issue.priority) opt.selected = true;
+        priSel.appendChild(opt);
+      });
+      priSel.addEventListener("change", () => {
+        issue.priority = priSel.value;
+        saveIssues();
+        renderIssues();
+      });
+      actions.appendChild(priSel);
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "issue-delete";
+      delBtn.textContent = "删除";
+      delBtn.addEventListener("click", () => {
+        if (!confirm('确定删除问题「' + issue.title + '」吗？')) return;
+        issues[activeEnv] = issues[activeEnv].filter((i) => i.id !== issue.id);
+        saveIssues();
+        renderIssues();
+        renderEnvTabs();
+      });
+      actions.appendChild(delBtn);
+
+      li.appendChild(actions);
+      issueList.appendChild(li);
+    });
+
+    issueEmpty.hidden = visible.length > 0;
+    if (visible.length === 0) {
+      const allCount = issues[activeEnv].length;
+      issueEmpty.textContent =
+        allCount === 0 ? "当前环境下还没有问题，上面「+ 新增问题」记录第一条吧。" : "没有匹配的问题，试试清空筛选条件。";
+    }
+  }
+
+  function generateId() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+
+  issueForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const title = issueTitle.value.trim();
+    if (!title) return;
+
+    const issue = {
+      id: generateId(),
+      title: title,
+      desc: issueDesc.value.trim(),
+      priority: issuePriority.value,
+      status: issueStatus.value,
+      reporter: issueReporter.value.trim(),
+      createdAt: Date.now()
+    };
+
+    issues[activeEnv].push(issue);
+    saveIssues();
+
+    issueForm.reset();
+    issuePriority.value = "medium";
+    issueStatus.value = "pending";
+    addIssueDetails.open = false;
+
+    renderIssues();
+    renderEnvTabs();
+  });
+
+  cancelIssueBtn.addEventListener("click", () => {
+    issueForm.reset();
+    issuePriority.value = "medium";
+    issueStatus.value = "pending";
+    addIssueDetails.open = false;
+  });
+
+  issueSearch.addEventListener("input", renderIssues);
+  issueStatusFilter.addEventListener("change", renderIssues);
+  issuePriorityFilter.addEventListener("change", renderIssues);
+
+  exportBtn.addEventListener("click", () => {
+    const data = {
+      exportedAt: new Date().toISOString(),
+      environments: ENVIRONMENTS.map((e) => ({
+        key: e.key,
+        label: e.label,
+        issues: issues[e.key] || []
+      }))
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "lightkit-issues-" + new Date().toISOString().slice(0, 10) + ".json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  });
+
+  clearEnvBtn.addEventListener("click", () => {
+    const envLabel = ENVIRONMENTS.find((e) => e.key === activeEnv).label;
+    if (confirm('确定清空「' + envLabel + '」下所有问题吗？此操作不可恢复。')) {
+      issues[activeEnv] = [];
+      saveIssues();
+      renderIssues();
+      renderEnvTabs();
+    }
+  });
+
+  renderEnvTabs();
+  renderIssues();
 })();

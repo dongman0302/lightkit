@@ -442,6 +442,294 @@ body {
   margin: 22px 0;
 }
 
+/* ===== 问题记录 ===== */
+.env-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 16px;
+  padding: 6px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow-x: auto;
+}
+
+.env-tab {
+  flex: 1;
+  min-width: 120px;
+  padding: 9px 12px;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.env-tab:hover { color: var(--text); }
+
+.env-tab.is-active {
+  background: var(--surface);
+  color: var(--accent-strong);
+  box-shadow: 0 4px 12px -8px rgba(23, 26, 36, 0.5);
+}
+
+.env-tab .env-count {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  font-size: 11px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.env-tab.is-active .env-count {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.issue-toolbar {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.issue-search-wrap { flex: 1; min-width: 180px; }
+
+#issue-search {
+  width: 100%;
+  padding: 10px 14px;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  outline: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+#issue-search:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+#issue-status-filter,
+#issue-priority-filter {
+  padding: 10px 12px;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  outline: none;
+  cursor: pointer;
+}
+
+#issue-status-filter:focus,
+#issue-priority-filter:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.add-issue {
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  padding: 4px 14px;
+  margin-bottom: 14px;
+  background: var(--surface-soft);
+  cursor: default;
+}
+
+.add-issue summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent-strong);
+  padding: 12px 0;
+  list-style: none;
+}
+
+.add-issue summary::-webkit-details-marker { display: none; }
+.add-issue summary::before { content: "➕ "; }
+.add-issue[open] summary::before { content: "➖ "; }
+
+#issue-form {
+  padding: 8px 0 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#issue-form textarea {
+  padding: 11px 12px;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  outline: none;
+  resize: vertical;
+  font-family: inherit;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+#issue-form textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.field-2x { flex: 2; }
+
+.form-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.issue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.issue-card {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.issue-card:hover { background: var(--surface-soft); }
+
+.issue-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.issue-title {
+  flex: 1;
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.issue-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.issue-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 999px;
+  letter-spacing: 0.3px;
+}
+
+.issue-tag.priority-high {
+  background: #fef2f2; color: #b91c1c;
+}
+.issue-tag.priority-medium {
+  background: #fff7ed; color: #c2410c;
+}
+.issue-tag.priority-low {
+  background: #f0fdf4; color: #15803d;
+}
+
+.issue-tag.status-pending {
+  background: #fef9c3; color: #a16207;
+}
+.issue-tag.status-processing {
+  background: #dbeafe; color: #1d4ed8;
+}
+.issue-tag.status-resolved {
+  background: #dcfce7; color: #15803d;
+}
+
+@media (prefers-color-scheme: dark) {
+  .issue-tag.priority-high { background: #450a0a; color: #fca5a5; }
+  .issue-tag.priority-medium { background: #431407; color: #fdba74; }
+  .issue-tag.priority-low { background: #052e16; color: #86efac; }
+  .issue-tag.status-pending { background: #422006; color: #fde047; }
+  .issue-tag.status-processing { background: #1e3a5f; color: #93c5fd; }
+  .issue-tag.status-resolved { background: #052e16; color: #86efac; }
+}
+
+.issue-info {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-left: 4px;
+}
+
+.issue-desc {
+  font-size: 13.5px;
+  color: var(--text);
+  line-height: 1.55;
+  padding: 10px 12px;
+  background: var(--surface-soft);
+  border-radius: 8px;
+  margin-bottom: 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.issue-desc:empty { display: none; }
+
+.issue-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  border-top: 1px dashed var(--border);
+  padding-top: 10px;
+}
+
+.issue-actions select,
+.issue-actions button {
+  padding: 5px 10px;
+  font-size: 12.5px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+}
+
+.issue-actions select { min-width: 90px; }
+
+.issue-actions button:hover { background: var(--surface); }
+
+.issue-actions .issue-delete:hover { color: var(--danger); border-color: var(--danger); }
+
+.issue-footer {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+
+.link-btn.danger { color: var(--danger); }
+.link-btn.danger:hover { text-decoration: underline; }
+
 .site-footer {
   position: relative;
   z-index: 1;
@@ -459,4 +747,6 @@ body {
   .convert-row { flex-wrap: wrap; }
   .swap { align-self: center; }
   .result-value { font-size: 25px; }
+  .issue-toolbar select { flex: 1; min-width: 0; }
+  .issue-footer { flex-direction: column; gap: 8px; }
 }

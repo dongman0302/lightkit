@@ -23,13 +23,14 @@
 
 <main class="wrap">
   <nav class="tabs" role="tablist" aria-label="工具切换">
-    <button class="tab is-active" role="tab" aria-selected="true" aria-controls="panel-todo" id="tab-todo" data-panel="panel-todo">待办清单</button>
+    <button class="tab" role="tab" aria-selected="false" aria-controls="panel-todo" id="tab-todo" data-panel="panel-todo">待办清单</button>
     <button class="tab" role="tab" aria-selected="false" aria-controls="panel-unit" id="tab-unit" data-panel="panel-unit">单位换算</button>
     <button class="tab" role="tab" aria-selected="false" aria-controls="panel-timestamp" id="tab-timestamp" data-panel="panel-timestamp">时间戳转换</button>
+    <button class="tab is-active" role="tab" aria-selected="true" aria-controls="panel-issues" id="tab-issues" data-panel="panel-issues">问题记录</button>
   </nav>
 
   <!-- 待办清单 -->
-  <section class="panel is-active" id="panel-todo" role="tabpanel" aria-labelledby="tab-todo">
+  <section class="panel" id="panel-todo" role="tabpanel" aria-labelledby="tab-todo" hidden>
     <div class="card">
       <form class="todo-form" id="todo-form" autocomplete="off">
         <input id="todo-input" type="text" maxlength="120" placeholder="今天要做点什么？回车添加" aria-label="待办内容" />
@@ -108,6 +109,86 @@
           <input id="dt-input" type="datetime-local" step="1" />
         </label>
         <div class="ts-out" id="dt-ts-out">—</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 问题记录 -->
+  <section class="panel is-active" id="panel-issues" role="tabpanel" aria-labelledby="tab-issues">
+    <div class="card">
+      <!-- 环境切换 -->
+      <div class="env-tabs" id="env-tabs" role="tablist" aria-label="环境切换"></div>
+
+      <!-- 搜索 + 筛选 -->
+      <div class="issue-toolbar">
+        <div class="issue-search-wrap">
+          <input id="issue-search" type="text" placeholder="搜索标题 / 描述 / 发现人" aria-label="搜索问题" />
+        </div>
+        <select id="issue-status-filter" aria-label="状态筛选">
+          <option value="all">全部状态</option>
+          <option value="pending">待处理</option>
+          <option value="processing">处理中</option>
+          <option value="resolved">已解决</option>
+        </select>
+        <select id="issue-priority-filter" aria-label="优先级筛选">
+          <option value="all">全部优先级</option>
+          <option value="high">高</option>
+          <option value="medium">中</option>
+          <option value="low">低</option>
+        </select>
+      </div>
+
+      <!-- 添加问题 -->
+      <details class="add-issue" id="add-issue-details">
+        <summary>+ 新增问题</summary>
+        <form id="issue-form" autocomplete="off">
+          <div class="field-row">
+            <label class="field field-2x">
+              <span>问题标题 *</span>
+              <input id="issue-title" type="text" maxlength="120" required placeholder="简短描述这个问题" />
+            </label>
+          </div>
+          <div class="field-row">
+            <label class="field">
+              <span>优先级</span>
+              <select id="issue-priority">
+                <option value="medium">中</option>
+                <option value="high">高</option>
+                <option value="low">低</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>状态</span>
+              <select id="issue-status">
+                <option value="pending">待处理</option>
+                <option value="processing">处理中</option>
+                <option value="resolved">已解决</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>发现人</span>
+              <input id="issue-reporter" type="text" maxlength="40" placeholder="你的名字" />
+            </label>
+          </div>
+          <label class="field">
+            <span>详细描述</span>
+            <textarea id="issue-desc" rows="3" maxlength="1000" placeholder="复现步骤、期望结果、实际结果、截图链接等"></textarea>
+          </label>
+          <div class="form-actions">
+            <button class="btn btn-primary" type="submit">保存</button>
+            <button class="btn btn-ghost btn-sm" type="button" id="cancel-issue">取消</button>
+          </div>
+        </form>
+      </details>
+
+      <!-- 问题列表 -->
+      <ul class="issue-list" id="issue-list" aria-live="polite"></ul>
+      <p class="empty" id="issue-empty">当前环境下还没有问题，上面「+ 新增问题」记录第一条吧。</p>
+
+      <!-- 操作栏 -->
+      <div class="issue-footer">
+        <button class="link-btn" id="export-issues" type="button">导出全部 (JSON)</button>
+        <button class="link-btn danger" id="clear-env-issues" type="button">清空当前环境</button>
       </div>
     </div>
   </section>
