@@ -656,7 +656,8 @@
     running: "发版中",
     success: "成功",
     failed: "失败",
-    rollback: "已回滚"
+    rollback: "已回滚",
+    unknown: "未标注"
   };
 
   const releaseEnvTabs = document.getElementById("release-env-tabs");
@@ -681,6 +682,35 @@
 
   let releases = loadReleases();
   let activePlatform = loadActivePlatform();
+
+  // Excel 历史数据一次性合并；已合并过则不再重复写入，避免删掉的记录被复活
+  const SEED_FLAG_KEY = "lightkit.seed.xlsx.v1";
+
+  function applyReleaseSeed() {
+    try {
+      if (localStorage.getItem(SEED_FLAG_KEY) === "1") return;
+    } catch (err) {
+      return;
+    }
+    const seed = window.LIGHTKIT_RELEASE_SEED;
+    if (!seed) return;
+
+    let added = 0;
+    PLATFORMS.forEach((p) => {
+      (seed[p.key] || []).forEach((item) => {
+        if (!releases[p.key].some((r) => r.id === item.id)) {
+          releases[p.key].push(item);
+          added++;
+        }
+      });
+    });
+    if (added > 0) saveReleases();
+    try {
+      localStorage.setItem(SEED_FLAG_KEY, "1");
+    } catch (err) { /* 忽略 */ }
+  }
+
+  applyReleaseSeed();
 
   function loadReleases() {
     try {

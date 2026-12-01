@@ -743,12 +743,16 @@ body {
 .issue-tag.release-rollback {
   background: #fef3c7; color: #b45309;
 }
+.issue-tag.release-unknown {
+  background: var(--surface-soft); color: var(--text-muted);
+}
 
 @media (prefers-color-scheme: dark) {
   .issue-tag.release-running { background: #1e3a5f; color: #93c5fd; }
   .issue-tag.release-success { background: #052e16; color: #86efac; }
   .issue-tag.release-failed { background: #450a0a; color: #fca5a5; }
   .issue-tag.release-rollback { background: #422006; color: #fde047; }
+  .issue-tag.release-unknown { background: #272c3b; color: #9aa1b2; }
 }
 
 .release-version {
