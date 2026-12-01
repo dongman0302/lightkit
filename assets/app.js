@@ -686,7 +686,7 @@
   let activePlatform = loadActivePlatform();
 
   // Excel 历史数据一次性合并；已合并过则不再重复写入，避免删掉的记录被复活
-  const SEED_FLAG_KEY = "lightkit.seed.xlsx.v3";
+  const SEED_FLAG_KEY = "lightkit.seed.xlsx.v4";
 
   function applyReleaseSeed() {
     try {
