@@ -416,12 +416,19 @@
   }
 
   function renderIssues() {
-    const list = issues[activeEnv];
     const keyword = issueSearch.value.trim().toLowerCase();
     const statusF = issueStatusFilter.value;
     const priorityF = issuePriorityFilter.value;
 
-    let visible = [...list];
+    // 有搜索/筛选时跨所有环境搜；否则只看当前环境
+    let pool;
+    if (keyword || statusF !== "all" || priorityF !== "all") {
+      pool = ENVIRONMENTS.flatMap((e) => (issues[e.key] || []).map((i) => ({ ...i, _fromEnv: e.key })));
+    } else {
+      pool = (issues[activeEnv] || []).map((i) => ({ ...i, _fromEnv: activeEnv }));
+    }
+
+    let visible = pool;
 
     if (keyword) {
       visible = visible.filter((it) => {
@@ -744,15 +751,22 @@
   }
 
   function renderReleases() {
-    const list = releases[activePlatform];
     const keyword = releaseSearch.value.trim().toLowerCase();
     const statusF = releaseStatusFilter.value;
 
-    let visible = [...list];
+    // 有搜索/筛选时跨所有平台搜；否则只看当前平台
+    let pool;
+    if (keyword || statusF !== "all") {
+      pool = PLATFORMS.flatMap((p) => (releases[p.key] || []).map((r) => ({ ...r, _fromPlatform: p.key })));
+    } else {
+      pool = (releases[activePlatform] || []).map((r) => ({ ...r, _fromPlatform: activePlatform }));
+    }
+
+    let visible = pool;
 
     if (keyword) {
       visible = visible.filter((it) => {
-        const hay = (it.version + " " + platformLabel(it.platform || activePlatform) + " " + (it.publisher || "") + " " + (it.desc || "")).toLowerCase();
+        const hay = (it.version + " " + platformLabel(it._fromPlatform) + " " + (it.publisher || "") + " " + (it.desc || "")).toLowerCase();
         return hay.includes(keyword);
       });
     }
