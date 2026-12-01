@@ -679,6 +679,9 @@
   const releaseModuleField = document.getElementById("release-module-field");
   const releaseModule = document.getElementById("release-module");
   const releaseModuleFilter = document.getElementById("release-module-filter");
+  const releaseDateFrom = document.getElementById("release-date-from");
+  const releaseDateTo = document.getElementById("release-date-to");
+  const releaseDateHint = document.getElementById("release-date-hint");
   const exportReleasesBtn = document.getElementById("export-releases");
   const clearPlatformBtn = document.getElementById("clear-platform-releases");
 
@@ -825,6 +828,41 @@
     return d.getTime();
   }
 
+  // 日期区间筛选：最长半年（183 天），支持单天（只填一端）
+  const MAX_RANGE_DAYS = 183;
+
+  function dayValueToMs(text) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text || "");
+    if (!m) return null;
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+  }
+
+  function msToDayValue(ms) {
+    const d = new Date(ms);
+    const pad = (n) => String(n).padStart(2, "0");
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+
+  function clampReleaseDateRange(changed) {
+    const fromMs = dayValueToMs(releaseDateFrom.value);
+    const toMs = dayValueToMs(releaseDateTo.value);
+    releaseDateHint.hidden = true;
+
+    if (fromMs !== null && toMs !== null) {
+      if (toMs < fromMs) {
+        // 结束早于开始 → 同步成单天
+        if (changed === "from") releaseDateTo.value = releaseDateFrom.value;
+        else releaseDateFrom.value = releaseDateTo.value;
+      } else if ((toMs - fromMs) / 86400000 > MAX_RANGE_DAYS) {
+        if (changed === "from") releaseDateTo.value = msToDayValue(fromMs + MAX_RANGE_DAYS * 86400000);
+        else releaseDateFrom.value = msToDayValue(toMs - MAX_RANGE_DAYS * 86400000);
+        releaseDateHint.textContent = "时间跨度最长半年，已自动调整区间。";
+        releaseDateHint.hidden = false;
+      }
+    }
+    renderReleases();
+  }
+
   function releasePlatformKeyByVersionId(id) {
     for (const p of PLATFORMS) {
       if (releases[p.key].some((r) => r.id === id)) return p.key;
@@ -836,13 +874,15 @@
     const keyword = releaseSearch.value.trim().toLowerCase();
     const statusF = releaseStatusFilter.value;
     const moduleF = releaseModuleFilter.value;
+    const dateFrom = releaseDateFrom.value;
+    const dateTo = releaseDateTo.value;
 
     // 模块筛选只在质检平台可见
     const isQc = activePlatform === "qc";
     releaseModuleFilter.hidden = !isQc;
     if (!isQc && moduleF !== "all") releaseModuleFilter.value = "all";
 
-    // 选了模块 → 只在质检平台内按模块搜；否则有搜索/筛选时跨平台，无则当前平台
+    // 选了模块 → 只在质检平台内按模块搜；否则有搜索/状态筛选时跨平台，无则当前平台
     let pool;
     if (moduleF !== "all") {
       pool = (releases.qc || []).map((r) => ({ ...r, _fromPlatform: "qc" }));
@@ -862,6 +902,14 @@
     }
     if (statusF !== "all") visible = visible.filter((it) => it.status === statusF);
     if (moduleF !== "all") visible = visible.filter((it) => it.module === moduleF);
+    if (dateFrom || dateTo) {
+      const start = dateFrom || dateTo;
+      const end = dateTo || dateFrom;
+      visible = visible.filter((it) => {
+        const day = it.releaseTime ? formatReleaseTime(it.releaseTime) : "";
+        return day !== "" && day !== "—" && day >= start && day <= end;
+      });
+    }
 
     // 发版时间倒序
     visible.sort((a, b) => (b.releaseTime || 0) - (a.releaseTime || 0));
@@ -1034,6 +1082,8 @@
   releaseSearch.addEventListener("input", renderReleases);
   releaseStatusFilter.addEventListener("change", renderReleases);
   releaseModuleFilter.addEventListener("change", renderReleases);
+  releaseDateFrom.addEventListener("change", () => clampReleaseDateRange("from"));
+  releaseDateTo.addEventListener("change", () => clampReleaseDateRange("to"));
 
   exportReleasesBtn.addEventListener("click", () => {
     const data = {

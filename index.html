@@ -214,6 +214,12 @@
           <option value="unknown">未标注</option>
         </select>
         <select id="release-module-filter" aria-label="模块筛选" hidden></select>
+        <div class="date-range">
+          <input id="release-date-from" type="date" aria-label="开始日期" title="开始日期" />
+          <span class="date-range-sep">~</span>
+          <input id="release-date-to" type="date" aria-label="结束日期" title="结束日期" />
+        </div>
+        <p class="date-range-hint" id="release-date-hint" hidden></p>
       </div>
 
       <!-- 添加发版 -->
