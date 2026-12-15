@@ -1163,8 +1163,60 @@
    * ============================================================== */
 
   const KIBANA_BASE = "http://10.34.108.13:5601";
+  // 本机转发脚本（kibana-relay.py）地址：Kibana 未开启 CORS，浏览器直连会被拦截时走这里
+  const KIBANA_RELAY = "http://127.0.0.1:8781";
   const KIBANA_SESSION_KEY = "lightkit.kibana.session";
   const KIBANA_REMEMBER_KEY = "lightkit.kibana.remember";
+
+  // 模块 → Kibana index pattern
+  const MODULE_INDEX = {
+    "vi-as": "vi-as-*",
+    "vi-merge": "vi-merge*",
+    "vi-media": "vi-media*",
+    "vi-billcenter": "vi-billcenter-*",
+    "offline-merge": "offline-merge*",
+    "vi-mstream": "mstream*",
+    "vi-pusher": "vi-pusher-*",
+    "vi-strategy": "vi-strategy*",
+    "vi-cdn": "vi-cdn*",
+  };
+
+  function basicAuth(user, pass) {
+    const bytes = new TextEncoder().encode(user + ":" + pass);
+    let bin = "";
+    bytes.forEach((b) => { bin += String.fromCharCode(b); });
+    return btoa(bin);
+  }
+
+  let kibanaDirectBroken = false;
+
+  // 带 Basic 认证访问 Kibana；直连失败时自动切本机 relay
+  async function kibanaFetch(path, opts) {
+    opts = opts || {};
+    const auth = opts.auth || (KibanaAuth.getSession() || {}).auth;
+    if (!auth) throw new Error("未登录");
+    const headers = { Authorization: "Basic " + auth, "kbn-xsrf": "true" };
+    if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+
+    const bases = kibanaDirectBroken ? [KIBANA_RELAY, KIBANA_BASE] : [KIBANA_BASE, KIBANA_RELAY];
+    for (const base of bases) {
+      try {
+        const resp = await fetch(base + path, {
+          method: opts.method || "GET",
+          headers,
+          body: opts.body,
+        });
+        kibanaDirectBroken = base === KIBANA_RELAY;
+        return resp;
+      } catch (e) {
+        /* 直连被 CORS / 混合内容拦截时继续尝试下一个 */
+      }
+    }
+    throw new Error(
+      "无法连接 Kibana。浏览器直连被拦截（Kibana 未开启 CORS / https 访问 http 混合内容）。" +
+      "请在本机项目目录运行 python kibana-relay.py 后重试。"
+    );
+  }
 
   // 状态标签字典（话单用，和发版记录的 RELEASE_STATUS_LABEL 不同）
   const STATUS_LABELS = {
@@ -1181,9 +1233,7 @@
       if (!raw) return false;
       try {
         const s = JSON.parse(raw);
-        if (!s || !s.username) return false;
-        if (s.expiresAt && s.expiresAt < Date.now()) { this.logout(); return false; }
-        return true;
+        return !!(s && s.username && s.auth);
       } catch { return false; }
     },
 
@@ -1193,53 +1243,37 @@
     },
 
     async login(username, password) {
-      // 尝试 Kibana 最常见的登录端点
-      const endpoints = [
-        "/api/security/v1/login",
-        "/api/internal/security/login",
-        "/api/security/login",
-      ];
-
-      let lastErr = null;
-      for (const ep of endpoints) {
-        try {
-          const resp = await fetch(KIBANA_BASE + ep, {
-            method: "POST",
-            credentials: "include",
-            headers: { "Content-Type": "application/json", "kbn-xsrf": "true" },
-            body: JSON.stringify({ username, password }),
-          });
-
-          if (!resp.ok) { lastErr = `${ep} → HTTP ${resp.status}`; continue; }
-
-          let body = null;
-          try { body = await resp.json(); } catch { body = {}; }
-
-          // 登录成功 —— 存 session
-          const session = {
-            username,
-            loginEndpoint: ep,
-            expiresAt: body && body.session && body.session.expires ? body.session.expires : Date.now() + 3600 * 1000,
-            createdAt: Date.now(),
-          };
-          sessionStorage.setItem(KIBANA_SESSION_KEY, JSON.stringify(session));
-
-          // 把登录凭据可选地存 localStorage（如果勾了记住我）
-          if (document.getElementById("kibana-remember").checked) {
-            localStorage.setItem(KIBANA_REMEMBER_KEY, JSON.stringify({ username, password }));
-          } else {
-            localStorage.removeItem(KIBANA_REMEMBER_KEY);
-          }
-
-          refreshAuthUI();
-          return { ok: true, username };
-        } catch (e) {
-          // CORS / 网络问题 —— 记录，继续试下一个端点
-          lastErr = `${ep} → ${e.name === "TypeError" ? "网络错误或跨域(CORS)被挡" : e.message}`;
-        }
+      // Kibana 8 + 内置 elastic 账号走 HTTP Basic 认证：用 /api/security/v1/me 校验
+      const auth = basicAuth(username, password);
+      let resp;
+      try {
+        resp = await kibanaFetch("/api/security/v1/me", { auth });
+      } catch (e) {
+        return { ok: false, error: e.message };
       }
 
-      return { ok: false, error: lastErr || "所有登录端点均失败" };
+      if (resp.status === 401 || resp.status === 403) {
+        return { ok: false, error: "用户名或密码错误（HTTP " + resp.status + "）" };
+      }
+      if (!resp.ok) {
+        return { ok: false, error: "Kibana 返回 HTTP " + resp.status };
+      }
+
+      let body = {};
+      try { body = await resp.json(); } catch { body = {}; }
+      const realUser = body.username || username;
+
+      const session = { username: realUser, auth, createdAt: Date.now() };
+      sessionStorage.setItem(KIBANA_SESSION_KEY, JSON.stringify(session));
+
+      if (document.getElementById("kibana-remember").checked) {
+        localStorage.setItem(KIBANA_REMEMBER_KEY, JSON.stringify({ username, password }));
+      } else {
+        localStorage.removeItem(KIBANA_REMEMBER_KEY);
+      }
+
+      refreshAuthUI();
+      return { ok: true, username: realUser };
     },
 
     logout() {
@@ -1380,74 +1414,131 @@
   tiDateFrom.addEventListener("change", () => clampTiDateRange("from"));
   tiDateTo.addEventListener("change", () => clampTiDateRange("to"));
 
-  /* ---------- Mock 数据（真实 Kibana discover index pattern + 字段名未知时用） ---------- */
-  function buildMockCallRecords() {
-    const rand = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
-    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-    const formats = ["YYYYMMDDHH", "YYYYMMDDHHMMSS", "A-Z0-9-"];
-
-    const rows = [];
-    const startYear = 2025;
-    const nowYear = new Date().getFullYear();
-    const start = new Date(startYear, 0, 1).getTime();
-    const end = new Date(nowYear, 11, 31).getTime();
-
-    // 约 40 条种子 + 随机生成 60 条 = 100 条
-    const seedCount = 40;
-    for (let i = 0; i < seedCount; i++) {
-      const module = pick(QC_MODULES);
-      const status = pick(["success", "success", "success", "failed", "processing", "pending"]);
-      const day = tiMsToDay(start + rand(0, end - start));
-      const callId = (day.replace(/-/g, "")) + String(rand(100000, 999999)) + String.fromCharCode(65 + rand(0, 25));
-      const errors = [
-        null, null, null,
-        "Connection reset by peer",
-        "Timeout after 3000ms",
-        "Authentication failed (401)",
-        "Upstream vhost not found",
-        "Parse error: unexpected end of input",
-        `Module ${module} queue overflow`,
-      ];
-      rows.push({
-        callId,
-        status,
-        module,
-        day,
-        error: status === "success" ? null : pick(errors.filter((e) => e !== null)),
-      });
-    }
-
-    // 再加一批随机生成的（让日期区间筛选能看到效果）
-    const extraCount = 80;
-    for (let i = 0; i < extraCount; i++) {
-      const module = pick(QC_MODULES);
-      const status = pick(["success", "success", "failed", "processing", "pending"]);
-      const day = tiMsToDay(start + rand(0, end - start));
-      const callId = (day.replace(/-/g, "")) + String(rand(100000, 999999));
-      rows.push({
-        callId,
-        status,
-        module,
-        day,
-        error: status === "success" ? null : `Error: module=${module} status=${status} code=${rand(100, 599)}`,
-      });
-    }
-
-    // 按日期倒序
-    rows.sort((a, b) => (b.callId.length && a.callId.length ? a.callId.localeCompare(b.callId) : 0));
-    return rows;
+  /* ---------- 真实 Kibana 搜索 ---------- */
+  function tiDayToMsEnd(v) {
+    const start = tiDayToMs(v);
+    return start === null ? null : start + 86400000 - 1;
   }
 
-  let mockCallRecords = buildMockCallRecords();
+  function tiLocalDayFromIso(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return tiMsToDay(d.getTime());
+  }
 
-  /* ---------- 真实 Kibana 搜索 stub ---------- */
+  function cleanErrorMessage(msg) {
+    return String(msg || "")
+      .replace(/\s+/g, " ")
+      .replace(/^\s*-\s*\[\d+\]\s*-\s*/, "")
+      .trim();
+  }
+
+  async function searchModule(module, params) {
+    const pattern = MODULE_INDEX[module];
+    if (!pattern) return [];
+
+    const filter = [];
+    if (params.fromMs !== null || params.toMs !== null) {
+      const range = {};
+      if (params.fromMs !== null) range.gte = new Date(params.fromMs).toISOString();
+      if (params.toMs !== null) range.lte = new Date(params.toMs).toISOString();
+      filter.push({ range: { "@timestamp": range } });
+    }
+    if (params.callId) {
+      filter.push({ query_string: { query: '"' + params.callId.replace(/"/g, "") + '"', lenient: true } });
+    } else if (params.statusF === "failed") {
+      filter.push({ query_string: { query: "level:error", lenient: true } });
+    }
+
+    const body = JSON.stringify({
+      size: params.callId ? 80 : 30,
+      sort: [{ "@timestamp": { order: "desc", unmapped_type: "date" } }],
+      _source: ["@timestamp", "timestamp", "level", "applname", "message", "billid"],
+      query: filter.length ? { bool: { filter } } : { match_all: {} },
+    });
+
+    const path = "/api/console/proxy?path=" + pattern + "/_search?ignore_unavailable=true&method=POST";
+    const resp = await kibanaFetch(path, { method: "POST", body });
+    if (resp.status === 404) return []; // 该模块暂无索引（如 vi-cdn）
+    if (!resp.ok) throw new Error(module + " 查询失败（HTTP " + resp.status + "）");
+
+    const json = await resp.json();
+    const hits = (json && json.hits && json.hits.hits) || [];
+
+    // 同一模块内按话单聚合：有 ERROR 日志 → 失败；否则有日志 → 成功
+    const groups = new Map();
+    hits.forEach((hit) => {
+      const src = hit._source || {};
+      const msg = String(src.message || "");
+      const level = String(src.level || "").toLowerCase();
+      const isError = level.indexOf("error") !== -1;
+
+      let callId = params.callId;
+      if (!callId) {
+        callId = src.billid ? String(src.billid) : "";
+        if (!callId) {
+          const m = /(?:billId|billid|listId|callId|sessionId)["'\s]*[:=]\s*"?(\d{10,25})/.exec(msg) ||
+            /\[(\d{10,25})\]/.exec(msg);
+          callId = m ? m[1] : "";
+        }
+        // 无话单ID的普通日志不展示，只保留带话单ID的日志和无主错误
+        if (!callId && !isError) return;
+      }
+
+      const key = callId || "";
+      let g = groups.get(key);
+      if (!g) {
+        g = { callId, module, status: "success", error: null, day: "", time: 0 };
+        groups.set(key, g);
+      }
+      const ts = src["@timestamp"] || "";
+      const ms = new Date(ts).getTime() || 0;
+      if (ms >= g.time) { g.time = ms; g.day = tiLocalDayFromIso(ts); }
+
+      if (isError) {
+        g.status = "failed";
+        if (!g.error) g.error = cleanErrorMessage(msg).slice(0, 400);
+      }
+    });
+
+    return Array.from(groups.values());
+  }
+
   async function fetchFromKibana(params) {
-    // 真实调用需要：
-    // 1. discover 的 index pattern ID（未知，需要登录后看 /api/index_patterns/default）
-    // 2. discover 对应的搜索 endpoint（通常是 /api/internal/search/es 或 /api/discover/search/records）
-    // 3. 具体字段名（call_id / module / status / error 等）——真实 index pattern 里叫啥名字需要登录后看
-    // 这里先返回 null，让调用方 fallback 到 mock 数据。
-    return null;
+    const modules = params.moduleF === "all" ? QC_MODULES : [params.moduleF];
+    const fromMs = tiDayToMs(params.fromDay);
+    const toMs = tiDayToMsEnd(params.toDay);
+    const p = { callId: params.callId, statusF: params.statusF, fromMs, toMs };
+
+    const settled = await Promise.all(modules.map((m) => searchModule(m, p).then(
+      (rows) => ({ module: m, rows, err: null }),
+      (err) => ({ module: m, rows: null, err })
+    )));
+
+    const failedModules = settled.filter((s) => s.err);
+    if (failedModules.length === settled.length) throw failedModules[0].err;
+
+    const rows = [];
+    settled.forEach((s) => {
+      if (s.err || !s.rows) return;
+      if (params.callId && s.rows.length === 0) {
+        // 指定了话单ID：该模块查不到日志 → 待处理/无记录
+        rows.push({
+          callId: params.callId,
+          module: s.module,
+          status: "pending",
+          error: null,
+          day: params.toDay || tiMsToDay(Date.now()),
+          time: 0,
+        });
+      } else {
+        rows.push(...s.rows);
+      }
+    });
+
+    // 按最新时间倒序
+    rows.sort((a, b) => (b.time || 0) - (a.time || 0));
+    return { rows };
   }
 
   /* ---------- 搜索 + 渲染 ---------- */
@@ -1458,29 +1549,41 @@
       return;
     }
 
-    const callId = tiCallId.value.trim().toLowerCase();
+    const callId = tiCallId.value.trim();
+    const callIdLower = callId.toLowerCase();
     const statusF = tiStatus.value;
     const moduleF = tiModule.value;
     const fromDay = tiDateFrom.value;
     const toDay = tiDateTo.value;
 
-    // 先尝试真实 Kibana（如果返回 null 就 fallback mock）
-    const fetched = await fetchFromKibana({ callId, statusF, moduleF, fromDay, toDay });
-    let rows = fetched && fetched.rows ? fetched.rows : mockCallRecords;
+    const oldText = tiSearchBtn.textContent;
+    tiSearchBtn.disabled = true;
+    tiSearchBtn.textContent = "搜索中...";
+    tiEmpty.hidden = true;
+    tiResultWrap.hidden = true;
 
-    let filtered = rows.filter((r) => {
-      if (callId && !String(r.callId || "").toLowerCase().includes(callId)) return false;
-      if (statusF !== "all" && r.status !== statusF) return false;
-      if (moduleF !== "all" && r.module !== moduleF) return false;
-      if (fromDay && r.day && r.day < fromDay) return false;
-      if (toDay && r.day && r.day > toDay) return false;
-      return true;
-    });
+    try {
+      const fetched = await fetchFromKibana({ callId, statusF, moduleF, fromDay, toDay });
+      const rows = fetched.rows || [];
 
-    // 日期倒序
-    filtered.sort((a, b) => String(b.day || "").localeCompare(String(a.day || "")));
+      const filtered = rows.filter((r) => {
+        if (callIdLower && !String(r.callId || "").toLowerCase().includes(callIdLower)) return false;
+        if (statusF !== "all" && r.status !== statusF) return false;
+        if (moduleF !== "all" && r.module !== moduleF) return false;
+        if (fromDay && r.day && r.day < fromDay) return false;
+        if (toDay && r.day && r.day > toDay) return false;
+        return true;
+      });
 
-    renderTiResults(filtered);
+      renderTiResults(filtered);
+    } catch (err) {
+      tiResultWrap.hidden = true;
+      tiEmpty.hidden = false;
+      tiEmpty.textContent = "查询 Kibana 失败：" + (err && err.message ? err.message : String(err));
+    } finally {
+      tiSearchBtn.disabled = false;
+      tiSearchBtn.textContent = oldText;
+    }
   }
 
   function renderTiResults(rows) {

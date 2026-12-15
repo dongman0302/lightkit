@@ -13,3 +13,8 @@ Thumbs.db
 # Excel 导入源文件（数据已固化到 assets/release-seed.js）
 *.xlsx
 ~$*
+
+# 本地 Kibana 凭据（切勿提交）
+.kibana-creds
+.kibana-creds.*
+*.kibana-creds
