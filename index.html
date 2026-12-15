@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>轻工具箱 · LightKit</title>
-<meta name="description" content="一组轻量、免登录、数据只存在本地的日常小工具：待办清单、单位换算、时间戳转换。" />
+<meta name="description" content="一组轻量、免登录、数据只存在本地的日常小工具：待办清单、单位换算、时间戳转换、发版记录、问题记录、测试信息检索。" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%236368f1'/%3E%3Cpath d='M18 34l9 9 19-20' stroke='white' stroke-width='7' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
 <link rel="stylesheet" href="./assets/style.css" />
 </head>
@@ -19,278 +19,414 @@
       <p class="tagline">免登录 · 离线可用 · 数据只存在你的浏览器里</p>
     </div>
   </div>
+  <button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-label="切换侧边栏" aria-expanded="true" hidden>☰</button>
 </header>
 
-<main class="wrap">
-  <nav class="tabs" role="tablist" aria-label="工具切换">
-    <button class="tab" role="tab" aria-selected="false" aria-controls="panel-todo" id="tab-todo" data-panel="panel-todo">待办清单</button>
-    <button class="tab" role="tab" aria-selected="false" aria-controls="panel-unit" id="tab-unit" data-panel="panel-unit">单位换算</button>
-    <button class="tab" role="tab" aria-selected="false" aria-controls="panel-timestamp" id="tab-timestamp" data-panel="panel-timestamp">时间戳转换</button>
-    <button class="tab" role="tab" aria-selected="false" aria-controls="panel-issues" id="tab-issues" data-panel="panel-issues">问题记录</button>
-    <button class="tab is-active" role="tab" aria-selected="true" aria-controls="panel-releases" id="tab-releases" data-panel="panel-releases">发版记录</button>
-  </nav>
+<main class="app-layout">
 
-  <!-- 待办清单 -->
-  <section class="panel" id="panel-todo" role="tabpanel" aria-labelledby="tab-todo" hidden>
-    <div class="card">
-      <form class="todo-form" id="todo-form" autocomplete="off">
-        <input id="todo-input" type="text" maxlength="120" placeholder="今天要做点什么？回车添加" aria-label="待办内容" />
-        <button class="btn btn-primary" type="submit">添加</button>
-      </form>
+  <!-- 左侧菜单栏 -->
+  <aside class="sidebar" id="sidebar">
+    <nav class="sidebar-nav">
 
-      <div class="todo-toolbar">
-        <div class="filters" role="group" aria-label="筛选">
-          <button class="chip is-active" data-filter="all">全部 <b id="count-all">0</b></button>
-          <button class="chip" data-filter="active">未完成 <b id="count-active">0</b></button>
-          <button class="chip" data-filter="done">已完成 <b id="count-done">0</b></button>
+      <!-- 工具栏（可折叠） -->
+      <div class="sidebar-group" data-group="tools">
+        <button class="sidebar-group-head" type="button" aria-expanded="false">
+          <span class="sidebar-group-icon" aria-hidden="true">🛠</span>
+          <span>工具栏</span>
+          <span class="sidebar-chevron" aria-hidden="true">▸</span>
+        </button>
+        <div class="sidebar-group-body" hidden>
+          <button class="sidebar-item" data-panel="panel-timestamp" type="button">时间戳转换</button>
+          <button class="sidebar-item" data-panel="panel-todo" type="button">待办清单</button>
+          <button class="sidebar-item" data-panel="panel-unit" type="button">单位换算</button>
         </div>
-        <button class="link-btn" id="clear-done" type="button">清除已完成</button>
       </div>
 
-      <ul class="todo-list" id="todo-list" aria-live="polite"></ul>
-      <p class="empty" id="todo-empty">还没有待办事项，先添加一条吧。</p>
-    </div>
-  </section>
+      <!-- 问题记录（独立） -->
+      <button class="sidebar-item" data-panel="panel-issues" type="button">
+        <span class="sidebar-item-icon" aria-hidden="true">🐛</span>
+        问题记录
+      </button>
 
-  <!-- 单位换算 -->
-  <section class="panel" id="panel-unit" role="tabpanel" aria-labelledby="tab-unit" hidden>
-    <div class="card">
-      <div class="field-row">
-        <label class="field">
-          <span>类别</span>
-          <select id="unit-category">
-            <option value="length">长度</option>
-            <option value="weight">重量</option>
-            <option value="temperature">温度</option>
+      <!-- 发版记录（独立） -->
+      <button class="sidebar-item" data-panel="panel-releases" type="button">
+        <span class="sidebar-item-icon" aria-hidden="true">🚀</span>
+        发版记录
+      </button>
+
+      <!-- 测试信息（主项，需登录后高亮） -->
+      <button class="sidebar-item sidebar-item-special" data-panel="panel-testinfo" type="button">
+        <span class="sidebar-item-icon" aria-hidden="true">🔍</span>
+        测试信息
+        <span class="ti-auth-dot" id="ti-auth-dot" title="未登录"></span>
+      </button>
+
+    </nav>
+    <div class="sidebar-footer">
+      <span class="site-version" title="站点版本">v3.0</span>
+    </div>
+  </aside>
+
+  <!-- 主内容区 -->
+  <section class="content">
+
+    <!-- 时间戳转换 -->
+    <section class="panel" id="panel-timestamp" hidden>
+      <div class="card">
+        <div class="ts-block">
+          <label class="field">
+            <span>Unix 时间戳（秒）</span>
+            <input id="ts-input" type="text" inputmode="numeric" placeholder="例如 1763891400" />
+          </label>
+          <div class="ts-out" id="ts-date-out">—</div>
+          <button class="btn btn-ghost btn-sm" id="ts-now" type="button">用当前时间填充</button>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="ts-block">
+          <label class="field">
+            <span>本地日期时间</span>
+            <input id="dt-input" type="datetime-local" step="1" />
+          </label>
+          <div class="ts-out" id="dt-ts-out">—</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 待办清单 -->
+    <section class="panel" id="panel-todo" hidden>
+      <div class="card">
+        <form class="todo-form" id="todo-form" autocomplete="off">
+          <input id="todo-input" type="text" maxlength="120" placeholder="今天要做点什么？回车添加" aria-label="待办内容" />
+          <button class="btn btn-primary" type="submit">添加</button>
+        </form>
+
+        <div class="todo-toolbar">
+          <div class="filters" role="group" aria-label="筛选">
+            <button class="chip is-active" data-filter="all">全部 <b id="count-all">0</b></button>
+            <button class="chip" data-filter="active">未完成 <b id="count-active">0</b></button>
+            <button class="chip" data-filter="done">已完成 <b id="count-done">0</b></button>
+          </div>
+          <button class="link-btn" id="clear-done" type="button">清除已完成</button>
+        </div>
+
+        <ul class="todo-list" id="todo-list" aria-live="polite"></ul>
+        <p class="empty" id="todo-empty">还没有待办事项，先添加一条吧。</p>
+      </div>
+    </section>
+
+    <!-- 单位换算 -->
+    <section class="panel" id="panel-unit" hidden>
+      <div class="card">
+        <div class="field-row">
+          <label class="field">
+            <span>类别</span>
+            <select id="unit-category">
+              <option value="length">长度</option>
+              <option value="weight">重量</option>
+              <option value="temperature">温度</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>数值</span>
+            <input id="unit-value" type="number" inputmode="decimal" value="1" step="any" />
+          </label>
+        </div>
+
+        <div class="convert-row">
+          <label class="field">
+            <span>从</span>
+            <select id="unit-from"></select>
+          </label>
+          <button class="swap" id="unit-swap" type="button" title="交换单位" aria-label="交换单位">⇄</button>
+          <label class="field">
+            <span>到</span>
+            <select id="unit-to"></select>
+          </label>
+        </div>
+
+        <div class="result" aria-live="polite">
+          <span class="result-value" id="unit-result">1</span>
+          <span class="result-unit" id="unit-result-unit"></span>
+        </div>
+        <p class="hint">温度换算按线性公式计算，其余类别以基准单位换算。</p>
+      </div>
+    </section>
+
+    <!-- 问题记录 -->
+    <section class="panel" id="panel-issues" hidden>
+      <div class="card">
+        <!-- 环境切换 -->
+        <div class="env-tabs" id="env-tabs" role="tablist" aria-label="环境切换"></div>
+
+        <!-- 搜索 + 筛选 -->
+        <div class="issue-toolbar">
+          <div class="issue-search-wrap">
+            <input id="issue-search" type="text" placeholder="搜索标题 / 描述 / 发现人" aria-label="搜索问题" />
+          </div>
+          <select id="issue-status-filter" aria-label="状态筛选">
+            <option value="all">全部状态</option>
+            <option value="pending">待处理</option>
+            <option value="processing">处理中</option>
+            <option value="resolved">已解决</option>
           </select>
-        </label>
-        <label class="field">
-          <span>数值</span>
-          <input id="unit-value" type="number" inputmode="decimal" value="1" step="any" />
-        </label>
-      </div>
-
-      <div class="convert-row">
-        <label class="field">
-          <span>从</span>
-          <select id="unit-from"></select>
-        </label>
-        <button class="swap" id="unit-swap" type="button" title="交换单位" aria-label="交换单位">⇄</button>
-        <label class="field">
-          <span>到</span>
-          <select id="unit-to"></select>
-        </label>
-      </div>
-
-      <div class="result" aria-live="polite">
-        <span class="result-value" id="unit-result">1</span>
-        <span class="result-unit" id="unit-result-unit"></span>
-      </div>
-      <p class="hint">温度换算按线性公式计算，其余类别以基准单位换算。</p>
-    </div>
-  </section>
-
-  <!-- 时间戳转换 -->
-  <section class="panel" id="panel-timestamp" role="tabpanel" aria-labelledby="tab-timestamp" hidden>
-    <div class="card">
-      <div class="ts-block">
-        <label class="field">
-          <span>Unix 时间戳（秒）</span>
-          <input id="ts-input" type="text" inputmode="numeric" placeholder="例如 1763891400" />
-        </label>
-        <div class="ts-out" id="ts-date-out">—</div>
-        <button class="btn btn-ghost btn-sm" id="ts-now" type="button">用当前时间填充</button>
-      </div>
-
-      <hr class="divider" />
-
-      <div class="ts-block">
-        <label class="field">
-          <span>本地日期时间</span>
-          <input id="dt-input" type="datetime-local" step="1" />
-        </label>
-        <div class="ts-out" id="dt-ts-out">—</div>
-      </div>
-    </div>
-  </section>
-
-  <!-- 问题记录 -->
-  <section class="panel is-active" id="panel-issues" role="tabpanel" aria-labelledby="tab-issues">
-    <div class="card">
-      <!-- 环境切换 -->
-      <div class="env-tabs" id="env-tabs" role="tablist" aria-label="环境切换"></div>
-
-      <!-- 搜索 + 筛选 -->
-      <div class="issue-toolbar">
-        <div class="issue-search-wrap">
-          <input id="issue-search" type="text" placeholder="搜索标题 / 描述 / 发现人" aria-label="搜索问题" />
+          <select id="issue-priority-filter" aria-label="优先级筛选">
+            <option value="all">全部优先级</option>
+            <option value="high">高</option>
+            <option value="medium">中</option>
+            <option value="low">低</option>
+          </select>
         </div>
-        <select id="issue-status-filter" aria-label="状态筛选">
-          <option value="all">全部状态</option>
-          <option value="pending">待处理</option>
-          <option value="processing">处理中</option>
-          <option value="resolved">已解决</option>
-        </select>
-        <select id="issue-priority-filter" aria-label="优先级筛选">
-          <option value="all">全部优先级</option>
-          <option value="high">高</option>
-          <option value="medium">中</option>
-          <option value="low">低</option>
-        </select>
-      </div>
 
-      <!-- 添加问题 -->
-      <details class="add-issue" id="add-issue-details">
-        <summary>+ 新增问题</summary>
-        <form id="issue-form" autocomplete="off">
-          <div class="field-row">
-            <label class="field field-2x">
-              <span>问题标题 *</span>
-              <input id="issue-title" type="text" maxlength="120" required placeholder="简短描述这个问题" />
-            </label>
-          </div>
-          <div class="field-row">
+        <!-- 添加问题 -->
+        <details class="add-issue" id="add-issue-details">
+          <summary>+ 新增问题</summary>
+          <form id="issue-form" autocomplete="off">
+            <div class="field-row">
+              <label class="field field-2x">
+                <span>问题标题 *</span>
+                <input id="issue-title" type="text" maxlength="120" required placeholder="简短描述这个问题" />
+              </label>
+            </div>
+            <div class="field-row">
+              <label class="field">
+                <span>优先级</span>
+                <select id="issue-priority">
+                  <option value="medium">中</option>
+                  <option value="high">高</option>
+                  <option value="low">低</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>状态</span>
+                <select id="issue-status">
+                  <option value="pending">待处理</option>
+                  <option value="processing">处理中</option>
+                  <option value="resolved">已解决</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>发现人</span>
+                <input id="issue-reporter" type="text" maxlength="40" placeholder="你的名字" />
+              </label>
+            </div>
             <label class="field">
-              <span>优先级</span>
-              <select id="issue-priority">
-                <option value="medium">中</option>
-                <option value="high">高</option>
-                <option value="low">低</option>
-              </select>
+              <span>详细描述</span>
+              <textarea id="issue-desc" rows="3" maxlength="1000" placeholder="复现步骤、期望结果、实际结果、截图链接等"></textarea>
             </label>
-            <label class="field">
-              <span>状态</span>
-              <select id="issue-status">
-                <option value="pending">待处理</option>
-                <option value="processing">处理中</option>
-                <option value="resolved">已解决</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>发现人</span>
-              <input id="issue-reporter" type="text" maxlength="40" placeholder="你的名字" />
-            </label>
-          </div>
-          <label class="field">
-            <span>详细描述</span>
-            <textarea id="issue-desc" rows="3" maxlength="1000" placeholder="复现步骤、期望结果、实际结果、截图链接等"></textarea>
-          </label>
-          <div class="form-actions">
-            <button class="btn btn-primary" type="submit">保存</button>
-            <button class="btn btn-ghost btn-sm" type="button" id="cancel-issue">取消</button>
-          </div>
-        </form>
-      </details>
+            <div class="form-actions">
+              <button class="btn btn-primary" type="submit">保存</button>
+              <button class="btn btn-ghost btn-sm" type="button" id="cancel-issue">取消</button>
+            </div>
+          </form>
+        </details>
 
-      <!-- 问题列表 -->
-      <ul class="issue-list" id="issue-list" aria-live="polite"></ul>
-      <p class="empty" id="issue-empty">当前环境下还没有问题，上面「+ 新增问题」记录第一条吧。</p>
+        <!-- 问题列表 -->
+        <ul class="issue-list" id="issue-list" aria-live="polite"></ul>
+        <p class="empty" id="issue-empty">当前环境下还没有问题，上面「+ 新增问题」记录第一条吧。</p>
 
-      <!-- 操作栏 -->
-      <div class="issue-footer">
-        <button class="link-btn" id="export-issues" type="button">导出全部 (JSON)</button>
-        <button class="link-btn danger" id="clear-env-issues" type="button">清空当前环境</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- 发版记录 -->
-  <section class="panel is-active" id="panel-releases" role="tabpanel" aria-labelledby="tab-releases">
-    <div class="card">
-      <!-- 平台切换 -->
-      <div class="env-tabs" id="release-env-tabs" role="tablist" aria-label="平台切换"></div>
-
-      <!-- 搜索 + 状态筛选 -->
-      <div class="issue-toolbar">
-        <div class="issue-search-wrap">
-          <input id="release-search" type="text" placeholder="搜索版本号 / 发版人 / 变更说明" aria-label="搜索发版" />
+        <!-- 操作栏 -->
+        <div class="issue-footer">
+          <button class="link-btn" id="export-issues" type="button">导出全部 (JSON)</button>
+          <button class="link-btn danger" id="clear-env-issues" type="button">清空当前环境</button>
         </div>
-        <select id="release-status-filter" aria-label="状态筛选">
-          <option value="all">全部状态</option>
-          <option value="running">发版中</option>
-          <option value="success">成功</option>
-          <option value="failed">失败</option>
-          <option value="rollback">已回滚</option>
-          <option value="unknown">未标注</option>
-        </select>
-        <select id="release-module-filter" aria-label="模块筛选" hidden></select>
-        <div class="date-range">
-          <input id="release-date-from" type="date" aria-label="开始日期" title="开始日期" />
-          <span class="date-range-sep">~</span>
-          <input id="release-date-to" type="date" aria-label="结束日期" title="结束日期" />
+      </div>
+    </section>
+
+    <!-- 发版记录 -->
+    <section class="panel" id="panel-releases" hidden>
+      <div class="card">
+        <!-- 平台切换 -->
+        <div class="env-tabs" id="release-env-tabs" role="tablist" aria-label="平台切换"></div>
+
+        <!-- 搜索 + 状态筛选 -->
+        <div class="issue-toolbar">
+          <div class="issue-search-wrap">
+            <input id="release-search" type="text" placeholder="搜索版本号 / 发版人 / 变更说明" aria-label="搜索发版" />
+          </div>
+          <select id="release-status-filter" aria-label="状态筛选">
+            <option value="all">全部状态</option>
+            <option value="running">发版中</option>
+            <option value="success">成功</option>
+            <option value="failed">失败</option>
+            <option value="rollback">已回滚</option>
+            <option value="unknown">未标注</option>
+          </select>
+          <select id="release-module-filter" aria-label="模块筛选" hidden></select>
+          <div class="date-range">
+            <input id="release-date-from" type="date" aria-label="开始日期" title="开始日期" />
+            <span class="date-range-sep">~</span>
+            <input id="release-date-to" type="date" aria-label="结束日期" title="结束日期" />
+          </div>
+          <p class="date-range-hint" id="release-date-hint" hidden></p>
         </div>
-        <p class="date-range-hint" id="release-date-hint" hidden></p>
+
+        <!-- 添加发版 -->
+        <details class="add-issue" id="add-release-details">
+          <summary>+ 新增发版</summary>
+          <form id="release-form" autocomplete="off">
+            <div class="field-row">
+              <label class="field field-2x">
+                <span>版本号 *</span>
+                <input id="release-version" type="text" maxlength="40" required placeholder="例如 v1.3.2 / 2026-12-01" />
+              </label>
+              <label class="field">
+                <span>发版日期</span>
+                <input id="release-time" type="date" />
+              </label>
+            </div>
+            <div class="field-row">
+              <label class="field">
+                <span>平台类型</span>
+                <select id="release-platform">
+                  <option value="qc">质检平台</option>
+                  <option value="dcc">DCC 平台</option>
+                  <option value="rel11">11 位平台</option>
+                  <option value="overseas">出海</option>
+                  <option value="other">其他</option>
+                </select>
+              </label>
+              <label class="field" id="release-module-field" hidden>
+                <span>模块分类</span>
+                <select id="release-module"></select>
+              </label>
+              <label class="field">
+                <span>状态</span>
+                <select id="release-status">
+                  <option value="running">发版中</option>
+                  <option value="success">成功</option>
+                  <option value="failed">失败</option>
+                  <option value="rollback">已回滚</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>发版人</span>
+                <input id="release-publisher" type="text" maxlength="40" placeholder="你的名字" />
+              </label>
+            </div>
+            <label class="field">
+              <span>变更说明</span>
+              <textarea id="release-desc" rows="3" maxlength="1000" placeholder="本次发版包含的功能、修复、配置变更等"></textarea>
+            </label>
+            <div class="form-actions">
+              <button class="btn btn-primary" type="submit">保存</button>
+              <button class="btn btn-ghost btn-sm" type="button" id="cancel-release">取消</button>
+            </div>
+          </form>
+        </details>
+
+        <!-- 发版列表 -->
+        <ul class="issue-list" id="release-list" aria-live="polite"></ul>
+        <p class="empty" id="release-empty">当前平台还没有发版记录，上面「+ 新增发版」记录第一条吧。</p>
+
+        <!-- 操作栏 -->
+        <div class="issue-footer">
+          <button class="link-btn" id="export-releases" type="button">导出全部 (JSON)</button>
+          <button class="link-btn danger" id="clear-platform-releases" type="button">清空当前平台</button>
+        </div>
       </div>
+    </section>
 
-      <!-- 添加发版 -->
-      <details class="add-issue" id="add-release-details">
-        <summary>+ 新增发版</summary>
-        <form id="release-form" autocomplete="off">
-          <div class="field-row">
-            <label class="field field-2x">
-              <span>版本号 *</span>
-              <input id="release-version" type="text" maxlength="40" required placeholder="例如 v1.3.2 / 2026-12-01" />
-            </label>
-            <label class="field">
-              <span>发版日期</span>
-              <input id="release-time" type="date" />
-            </label>
+    <!-- 测试信息（新） -->
+    <section class="panel" id="panel-testinfo" hidden>
+      <div class="card">
+        <div class="panel-head">
+          <h2 class="panel-title">测试信息检索</h2>
+          <div class="panel-head-actions">
+            <span class="ti-login-status" id="ti-login-status">未登录</span>
+            <button class="btn btn-ghost btn-sm" id="ti-login-btn" type="button">登录</button>
+            <button class="btn btn-ghost btn-sm" id="ti-logout-btn" type="button" hidden>登出</button>
           </div>
-          <div class="field-row">
-            <label class="field">
-              <span>平台类型</span>
-              <select id="release-platform">
-                <option value="qc">质检平台</option>
-                <option value="dcc">DCC 平台</option>
-                <option value="rel11">11 位平台</option>
-                <option value="overseas">出海</option>
-                <option value="other">其他</option>
-              </select>
-            </label>
-            <label class="field" id="release-module-field" hidden>
-              <span>模块分类</span>
-              <select id="release-module"></select>
-            </label>
-            <label class="field">
-              <span>状态</span>
-              <select id="release-status">
-                <option value="running">发版中</option>
-                <option value="success">成功</option>
-                <option value="failed">失败</option>
-                <option value="rollback">已回滚</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>发版人</span>
-              <input id="release-publisher" type="text" maxlength="40" placeholder="你的名字" />
-            </label>
-          </div>
-          <label class="field">
-            <span>变更说明</span>
-            <textarea id="release-desc" rows="3" maxlength="1000" placeholder="本次发版包含的功能、修复、配置变更等"></textarea>
-          </label>
-          <div class="form-actions">
-            <button class="btn btn-primary" type="submit">保存</button>
-            <button class="btn btn-ghost btn-sm" type="button" id="cancel-release">取消</button>
-          </div>
-        </form>
-      </details>
+        </div>
 
-      <!-- 发版列表 -->
-      <ul class="issue-list" id="release-list" aria-live="polite"></ul>
-      <p class="empty" id="release-empty">当前平台还没有发版记录，上面「+ 新增发版」记录第一条吧。</p>
+        <!-- 搜索栏 -->
+        <div class="ti-toolbar">
+          <input id="ti-callid" type="text" placeholder="话单ID" aria-label="话单ID" />
+          <div class="date-range">
+            <input id="ti-date-from" type="date" aria-label="开始日期" />
+            <span class="date-range-sep">~</span>
+            <input id="ti-date-to" type="date" aria-label="结束日期" />
+          </div>
+          <select id="ti-status" aria-label="话单状态">
+            <option value="all">全部状态</option>
+            <option value="success">成功</option>
+            <option value="failed">失败</option>
+            <option value="processing">处理中</option>
+            <option value="pending">待处理</option>
+          </select>
+          <select id="ti-module" aria-label="模块">
+            <option value="all">全部模块</option>
+            <option value="vi-as">vi-as</option>
+            <option value="vi-merge">vi-merge</option>
+            <option value="vi-media">vi-media</option>
+            <option value="vi-billcenter">vi-billcenter</option>
+            <option value="offline-merge">offline-merge</option>
+            <option value="vi-mstream">vi-mstream</option>
+            <option value="vi-pusher">vi-pusher</option>
+            <option value="vi-strategy">vi-strategy</option>
+            <option value="vi-cdn">vi-cdn</option>
+          </select>
+          <button class="btn btn-primary" id="ti-search" type="button">搜索</button>
+          <button class="btn btn-ghost btn-sm" id="ti-reset" type="button">重置</button>
+        </div>
+        <p class="date-range-hint" id="ti-date-hint" hidden></p>
 
-      <!-- 操作栏 -->
-      <div class="issue-footer">
-        <button class="link-btn" id="export-releases" type="button">导出全部 (JSON)</button>
-        <button class="link-btn danger" id="clear-platform-releases" type="button">清空当前平台</button>
+        <!-- 结果区：表格 -->
+        <div class="ti-result-wrap" id="ti-result-wrap" hidden>
+          <div class="ti-result-meta" id="ti-result-meta"></div>
+          <table class="ti-table" id="ti-result-table">
+            <thead>
+              <tr>
+                <th>序号</th>
+                <th>话单ID</th>
+                <th>话单状态</th>
+                <th>模块</th>
+                <th>错误信息</th>
+              </tr>
+            </thead>
+            <tbody id="ti-result-tbody"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="ti-empty">请输入搜索条件后点击「搜索」。首次使用需要先登录内部 Kibana（http://10.34.108.13:5601）。</p>
       </div>
-    </div>
+    </section>
+
   </section>
 </main>
 
-<footer class="site-footer">
-  <p>轻工具箱 · 纯前端静态站点，所有数据保存在本机浏览器 <span class="site-version" title="站点版本">v3.0</span></p>
+<!-- 登录 Modal（全局） -->
+<div class="modal-backdrop" id="kibana-modal-backdrop" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="kibana-modal-title">
+    <div class="modal-head">
+      <h3 id="kibana-modal-title">登录内部 Kibana</h3>
+      <button class="modal-close" id="kibana-modal-close" type="button" aria-label="关闭">✕</button>
+    </div>
+    <p class="modal-sub">目标：http://10.34.108.13:5601 （discover 检索）</p>
+    <form id="kibana-login-form" autocomplete="on">
+      <label class="field">
+        <span>用户名</span>
+        <input id="kibana-user" type="text" required autocomplete="username" placeholder="Kibana 登录用户名" />
+      </label>
+      <label class="field">
+        <span>密码</span>
+        <input id="kibana-pass" type="password" required autocomplete="current-password" placeholder="Kibana 登录密码" />
+      </label>
+      <label class="field checkbox-field">
+        <input id="kibana-remember" type="checkbox" />
+        <span>记住凭据（仅存本机浏览器，不会上传）</span>
+      </label>
+      <p class="modal-error" id="kibana-modal-error" hidden></p>
+      <div class="form-actions">
+        <button class="btn btn-primary" id="kibana-submit" type="submit">登录</button>
+        <button class="btn btn-ghost btn-sm" id="kibana-cancel" type="button">取消</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<footer class="site-footer" hidden>
+  <p>轻工具箱 · 纯前端静态站点，所有数据保存在本机浏览器</p>
 </footer>
 
 <script src="./assets/release-seed.js"></script>

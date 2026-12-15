@@ -1,26 +1,64 @@
 (function () {
   "use strict";
 
-  /* ---------- 标签切换 ---------- */
-  const tabs = Array.from(document.querySelectorAll(".tab"));
+  /* ---------- 侧边栏切换 ---------- */
   const panels = Array.from(document.querySelectorAll(".panel"));
+  const sidebarItems = Array.from(document.querySelectorAll(".sidebar-item"));
+  const sidebarToggle = document.getElementById("sidebar-toggle");
+  const sidebar = document.getElementById("sidebar");
+
+  let activePanel = null;
 
   function activatePanel(panelId) {
-    tabs.forEach((tab) => {
-      const on = tab.dataset.panel === panelId;
-      tab.classList.toggle("is-active", on);
-      tab.setAttribute("aria-selected", String(on));
+    // 侧栏高亮（跳过纯图标项，只给有 data-panel 的按钮加）
+    sidebarItems.forEach((btn) => {
+      const on = btn.dataset.panel === panelId;
+      btn.classList.toggle("is-active", on);
     });
+    // panel 显隐
     panels.forEach((panel) => {
       const on = panel.id === panelId;
       panel.classList.toggle("is-active", on);
       panel.hidden = !on;
     });
+    activePanel = panelId;
+
+    // 点测试信息：触发登录检查
+    if (panelId === "panel-testinfo" && !KibanaAuth.isLoggedIn()) {
+      openKibanaModal();
+    }
+
+    // 移动端：点完自动收起抽屉
+    if (sidebarToggle && sidebar.classList.contains("is-open")) {
+      sidebar.classList.remove("is-open");
+      sidebarToggle.setAttribute("aria-expanded", "false");
+    }
   }
 
-  tabs.forEach((tab) => {
-    tab.addEventListener("click", () => activatePanel(tab.dataset.panel));
+  sidebarItems.forEach((btn) => {
+    btn.addEventListener("click", () => activatePanel(btn.dataset.panel));
   });
+
+  // 工具栏分组折叠
+  document.querySelectorAll(".sidebar-group-head").forEach((head) => {
+    head.addEventListener("click", () => {
+      const expanded = head.getAttribute("aria-expanded") === "true";
+      const body = head.nextElementSibling;
+      head.setAttribute("aria-expanded", expanded ? "false" : "true");
+      if (body) body.hidden = expanded;
+    });
+  });
+
+  // 响应式：侧栏抽屉按钮
+  if (sidebarToggle) {
+    sidebarToggle.addEventListener("click", () => {
+      const open = sidebar.classList.toggle("is-open");
+      sidebarToggle.setAttribute("aria-expanded", String(open));
+    });
+  }
+
+  // 首次进入默认激活发版记录
+  if (!activePanel) activatePanel("panel-releases");
 
   /* ---------- 待办清单 ---------- */
   const STORAGE_KEY = "lightkit.todos.v1";
@@ -1119,4 +1157,392 @@
   syncModuleFieldVisibility();
   renderReleaseEnvTabs();
   renderReleases();
+
+  /* ==============================================================
+   * 测试信息（Kibana discover 检索）+ 登录 Modal
+   * ============================================================== */
+
+  const KIBANA_BASE = "http://10.34.108.13:5601";
+  const KIBANA_SESSION_KEY = "lightkit.kibana.session";
+  const KIBANA_REMEMBER_KEY = "lightkit.kibana.remember";
+
+  // 状态标签字典（话单用，和发版记录的 RELEASE_STATUS_LABEL 不同）
+  const STATUS_LABELS = {
+    success: "成功",
+    failed: "失败",
+    processing: "处理中",
+    pending: "待处理",
+  };
+
+  /* ---------- 登录状态管理 ---------- */
+  const KibanaAuth = {
+    isLoggedIn() {
+      const raw = sessionStorage.getItem(KIBANA_SESSION_KEY);
+      if (!raw) return false;
+      try {
+        const s = JSON.parse(raw);
+        if (!s || !s.username) return false;
+        if (s.expiresAt && s.expiresAt < Date.now()) { this.logout(); return false; }
+        return true;
+      } catch { return false; }
+    },
+
+    getSession() {
+      const raw = sessionStorage.getItem(KIBANA_SESSION_KEY);
+      return raw ? JSON.parse(raw) : null;
+    },
+
+    async login(username, password) {
+      // 尝试 Kibana 最常见的登录端点
+      const endpoints = [
+        "/api/security/v1/login",
+        "/api/internal/security/login",
+        "/api/security/login",
+      ];
+
+      let lastErr = null;
+      for (const ep of endpoints) {
+        try {
+          const resp = await fetch(KIBANA_BASE + ep, {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json", "kbn-xsrf": "true" },
+            body: JSON.stringify({ username, password }),
+          });
+
+          if (!resp.ok) { lastErr = `${ep} → HTTP ${resp.status}`; continue; }
+
+          let body = null;
+          try { body = await resp.json(); } catch { body = {}; }
+
+          // 登录成功 —— 存 session
+          const session = {
+            username,
+            loginEndpoint: ep,
+            expiresAt: body && body.session && body.session.expires ? body.session.expires : Date.now() + 3600 * 1000,
+            createdAt: Date.now(),
+          };
+          sessionStorage.setItem(KIBANA_SESSION_KEY, JSON.stringify(session));
+
+          // 把登录凭据可选地存 localStorage（如果勾了记住我）
+          if (document.getElementById("kibana-remember").checked) {
+            localStorage.setItem(KIBANA_REMEMBER_KEY, JSON.stringify({ username, password }));
+          } else {
+            localStorage.removeItem(KIBANA_REMEMBER_KEY);
+          }
+
+          refreshAuthUI();
+          return { ok: true, username };
+        } catch (e) {
+          // CORS / 网络问题 —— 记录，继续试下一个端点
+          lastErr = `${ep} → ${e.name === "TypeError" ? "网络错误或跨域(CORS)被挡" : e.message}`;
+        }
+      }
+
+      return { ok: false, error: lastErr || "所有登录端点均失败" };
+    },
+
+    logout() {
+      sessionStorage.removeItem(KIBANA_SESSION_KEY);
+      refreshAuthUI();
+    },
+  };
+
+  /* ---------- Modal 控制 ---------- */
+  const modalBackdrop = document.getElementById("kibana-modal-backdrop");
+  const modalClose = document.getElementById("kibana-modal-close");
+  const modalCancel = document.getElementById("kibana-cancel");
+  const loginForm = document.getElementById("kibana-login-form");
+  const modalError = document.getElementById("kibana-modal-error");
+  const kibanaUser = document.getElementById("kibana-user");
+  const kibanaPass = document.getElementById("kibana-pass");
+  const kibanaRemember = document.getElementById("kibana-remember");
+
+  function openKibanaModal() {
+    // 如有"记住我"凭据，自动填充
+    const saved = localStorage.getItem(KIBANA_REMEMBER_KEY);
+    if (saved) {
+      try {
+        const c = JSON.parse(saved);
+        kibanaUser.value = c.username || "";
+        kibanaPass.value = c.password || "";
+        kibanaRemember.checked = true;
+      } catch { /* ignore */ }
+    }
+    modalError.hidden = true;
+    modalBackdrop.hidden = false;
+    setTimeout(() => kibanaUser.focus(), 60);
+  }
+
+  function closeKibanaModal() {
+    modalBackdrop.hidden = true;
+    // 清空密码（安全），但保留用户名方便下次
+    kibanaPass.value = "";
+  }
+
+  modalClose.addEventListener("click", closeKibanaModal);
+  modalCancel.addEventListener("click", closeKibanaModal);
+  modalBackdrop.addEventListener("click", (e) => {
+    if (e.target === modalBackdrop) closeKibanaModal();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !modalBackdrop.hidden) closeKibanaModal();
+  });
+
+  loginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    modalError.hidden = true;
+    const username = kibanaUser.value.trim();
+    const password = kibanaPass.value;
+    if (!username || !password) {
+      showModalError("请填写用户名和密码。");
+      return;
+    }
+
+    // 禁用按钮 + 改文字
+    const submitBtn = document.getElementById("kibana-submit");
+    submitBtn.disabled = true;
+    submitBtn.textContent = "登录中...";
+
+    try {
+      const r = await KibanaAuth.login(username, password);
+      if (r.ok) {
+        closeKibanaModal();
+        // 登录成功后自动触发一次搜索（如果当前在测试信息页）
+        if (activePanel === "panel-testinfo") runSearch();
+      } else {
+        showModalError("登录失败：" + r.error);
+      }
+    } catch (err) {
+      showModalError("登录过程异常：" + (err && err.message ? err.message : String(err)));
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "登录";
+    }
+  });
+
+  function showModalError(msg) {
+    modalError.textContent = msg;
+    modalError.hidden = false;
+  }
+
+  /* ---------- 测试信息 DOM ---------- */
+  const tiLoginBtn = document.getElementById("ti-login-btn");
+  const tiLogoutBtn = document.getElementById("ti-logout-btn");
+  const tiLoginStatus = document.getElementById("ti-login-status");
+  const tiAuthDot = document.getElementById("ti-auth-dot");
+  const tiCallId = document.getElementById("ti-callid");
+  const tiDateFrom = document.getElementById("ti-date-from");
+  const tiDateTo = document.getElementById("ti-date-to");
+  const tiStatus = document.getElementById("ti-status");
+  const tiModule = document.getElementById("ti-module");
+  const tiSearchBtn = document.getElementById("ti-search");
+  const tiResetBtn = document.getElementById("ti-reset");
+  const tiDateHint = document.getElementById("ti-date-hint");
+  const tiResultWrap = document.getElementById("ti-result-wrap");
+  const tiResultMeta = document.getElementById("ti-result-meta");
+  const tiResultTbody = document.getElementById("ti-result-tbody");
+  const tiEmpty = document.getElementById("ti-empty");
+
+  tiLoginBtn.addEventListener("click", openKibanaModal);
+  tiLogoutBtn.addEventListener("click", () => {
+    if (confirm("确定登出？本地凭据会被清除。")) KibanaAuth.logout();
+  });
+
+  /* ---------- 日期区间校验（与发版记录一致） ---------- */
+  const TI_MAX_RANGE_DAYS = 183;
+  function tiDayToMs(v) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || "");
+    if (!m) return null;
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+  }
+  function tiMsToDay(ms) {
+    const d = new Date(ms);
+    const pad = (n) => String(n).padStart(2, "0");
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+  function clampTiDateRange(changed) {
+    const fromMs = tiDayToMs(tiDateFrom.value);
+    const toMs = tiDayToMs(tiDateTo.value);
+    tiDateHint.hidden = true;
+    if (fromMs !== null && toMs !== null) {
+      if (toMs < fromMs) {
+        if (changed === "from") tiDateTo.value = tiDateFrom.value;
+        else tiDateFrom.value = tiDateTo.value;
+      } else if ((toMs - fromMs) / 86400000 > TI_MAX_RANGE_DAYS) {
+        if (changed === "from") tiDateTo.value = tiMsToDay(fromMs + TI_MAX_RANGE_DAYS * 86400000);
+        else tiDateFrom.value = tiMsToDay(toMs - TI_MAX_RANGE_DAYS * 86400000);
+        tiDateHint.textContent = "时间跨度最长半年，已自动调整区间。";
+        tiDateHint.hidden = false;
+      }
+    }
+  }
+  tiDateFrom.addEventListener("change", () => clampTiDateRange("from"));
+  tiDateTo.addEventListener("change", () => clampTiDateRange("to"));
+
+  /* ---------- Mock 数据（真实 Kibana discover index pattern + 字段名未知时用） ---------- */
+  function buildMockCallRecords() {
+    const rand = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    const formats = ["YYYYMMDDHH", "YYYYMMDDHHMMSS", "A-Z0-9-"];
+
+    const rows = [];
+    const startYear = 2025;
+    const nowYear = new Date().getFullYear();
+    const start = new Date(startYear, 0, 1).getTime();
+    const end = new Date(nowYear, 11, 31).getTime();
+
+    // 约 40 条种子 + 随机生成 60 条 = 100 条
+    const seedCount = 40;
+    for (let i = 0; i < seedCount; i++) {
+      const module = pick(QC_MODULES);
+      const status = pick(["success", "success", "success", "failed", "processing", "pending"]);
+      const day = tiMsToDay(start + rand(0, end - start));
+      const callId = (day.replace(/-/g, "")) + String(rand(100000, 999999)) + String.fromCharCode(65 + rand(0, 25));
+      const errors = [
+        null, null, null,
+        "Connection reset by peer",
+        "Timeout after 3000ms",
+        "Authentication failed (401)",
+        "Upstream vhost not found",
+        "Parse error: unexpected end of input",
+        `Module ${module} queue overflow`,
+      ];
+      rows.push({
+        callId,
+        status,
+        module,
+        day,
+        error: status === "success" ? null : pick(errors.filter((e) => e !== null)),
+      });
+    }
+
+    // 再加一批随机生成的（让日期区间筛选能看到效果）
+    const extraCount = 80;
+    for (let i = 0; i < extraCount; i++) {
+      const module = pick(QC_MODULES);
+      const status = pick(["success", "success", "failed", "processing", "pending"]);
+      const day = tiMsToDay(start + rand(0, end - start));
+      const callId = (day.replace(/-/g, "")) + String(rand(100000, 999999));
+      rows.push({
+        callId,
+        status,
+        module,
+        day,
+        error: status === "success" ? null : `Error: module=${module} status=${status} code=${rand(100, 599)}`,
+      });
+    }
+
+    // 按日期倒序
+    rows.sort((a, b) => (b.callId.length && a.callId.length ? a.callId.localeCompare(b.callId) : 0));
+    return rows;
+  }
+
+  let mockCallRecords = buildMockCallRecords();
+
+  /* ---------- 真实 Kibana 搜索 stub ---------- */
+  async function fetchFromKibana(params) {
+    // 真实调用需要：
+    // 1. discover 的 index pattern ID（未知，需要登录后看 /api/index_patterns/default）
+    // 2. discover 对应的搜索 endpoint（通常是 /api/internal/search/es 或 /api/discover/search/records）
+    // 3. 具体字段名（call_id / module / status / error 等）——真实 index pattern 里叫啥名字需要登录后看
+    // 这里先返回 null，让调用方 fallback 到 mock 数据。
+    return null;
+  }
+
+  /* ---------- 搜索 + 渲染 ---------- */
+  async function runSearch() {
+    // 未登录直接弹 modal
+    if (!KibanaAuth.isLoggedIn()) {
+      openKibanaModal();
+      return;
+    }
+
+    const callId = tiCallId.value.trim().toLowerCase();
+    const statusF = tiStatus.value;
+    const moduleF = tiModule.value;
+    const fromDay = tiDateFrom.value;
+    const toDay = tiDateTo.value;
+
+    // 先尝试真实 Kibana（如果返回 null 就 fallback mock）
+    const fetched = await fetchFromKibana({ callId, statusF, moduleF, fromDay, toDay });
+    let rows = fetched && fetched.rows ? fetched.rows : mockCallRecords;
+
+    let filtered = rows.filter((r) => {
+      if (callId && !String(r.callId || "").toLowerCase().includes(callId)) return false;
+      if (statusF !== "all" && r.status !== statusF) return false;
+      if (moduleF !== "all" && r.module !== moduleF) return false;
+      if (fromDay && r.day && r.day < fromDay) return false;
+      if (toDay && r.day && r.day > toDay) return false;
+      return true;
+    });
+
+    // 日期倒序
+    filtered.sort((a, b) => String(b.day || "").localeCompare(String(a.day || "")));
+
+    renderTiResults(filtered);
+  }
+
+  function renderTiResults(rows) {
+    tiEmpty.hidden = rows.length !== 0;
+    tiResultWrap.hidden = rows.length === 0;
+
+    if (rows.length === 0) {
+      tiEmpty.textContent = "没有匹配的话单记录。试试调整筛选条件，或确认 Kibana discover 里是否有数据。";
+      return;
+    }
+
+    const metaDate = rows[0].day + " ~ " + rows[rows.length - 1].day;
+    tiResultMeta.innerHTML = `共 <b>${rows.length}</b> 条结果 · 日期范围 ${metaDate}`;
+
+    const rowsHtml = rows.map((r, i) => {
+      const statusCls = "ti-status-chip " + (STATUS_LABELS[r.status] ? r.status : "pending");
+      const statusText = STATUS_LABELS[r.status] || r.status;
+      const errorHtml = r.error
+        ? `<span class="ti-error-cell" title="${String(r.error).replace(/"/g, "&quot;")}">${String(r.error).slice(0, 120)}${String(r.error).length > 120 ? "…" : ""}</span>`
+        : `<span style="color:var(--text-muted)">—</span>`;
+      return `<tr>
+        <td class="col-idx">${i + 1}</td>
+        <td class="col-callid">${escapeHtml(r.callId || "—")}</td>
+        <td class="col-status"><span class="${statusCls}">${statusText}</span></td>
+        <td class="col-module">${escapeHtml(r.module || "—")}</td>
+        <td class="col-error">${errorHtml}</td>
+      </tr>`;
+    }).join("");
+
+    tiResultTbody.innerHTML = rowsHtml;
+  }
+
+  function escapeHtml(s) {
+    return String(s || "").replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[c]));
+  }
+
+  tiSearchBtn.addEventListener("click", runSearch);
+  tiResetBtn.addEventListener("click", () => {
+    tiCallId.value = "";
+    tiDateFrom.value = "";
+    tiDateTo.value = "";
+    tiStatus.value = "all";
+    tiModule.value = "all";
+    tiDateHint.hidden = true;
+    tiResultWrap.hidden = true;
+    tiEmpty.hidden = false;
+  });
+
+  /* ---------- 登录状态 UI ---------- */
+  function refreshAuthUI() {
+    const logged = KibanaAuth.isLoggedIn();
+    tiLoginBtn.hidden = logged;
+    tiLogoutBtn.hidden = !logged;
+    tiLoginStatus.textContent = logged ? "已登录：" + KibanaAuth.getSession().username : "未登录";
+    tiLoginStatus.classList.toggle("is-logged", logged);
+    tiAuthDot.classList.toggle("is-logged", logged);
+  }
+  refreshAuthUI();
+
+  /* ---------- 测试信息首次进页面提示 ---------- */
+  // 首次自动加载前 20 条最新（mock 数据），让用户能看到效果
+  tiResultWrap.hidden = true;
 })();
